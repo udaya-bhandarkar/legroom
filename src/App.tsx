@@ -131,7 +131,7 @@ export function App() {
   const weekPage = () => <main className="book week">
     <header>
       <h1><span className="wide">{span('long')}</span><span className="slim">{span('short')}</span></h1>
-      <button className="btn" aria-label="Previous week" onClick={() => go(shift(date, -7))}>‹</button><button className="btn" disabled={days.some(p => p.d === today)} onClick={() => go(today)}>Today</button><button className="btn" aria-label="Next week" onClick={() => go(shift(date, 7))}>›</button>
+      <div className="turn"><button className="btn" aria-label="Previous week" onClick={() => go(shift(date, -7))}>‹</button><button className="btn" disabled={days.some(p => p.d === today)} onClick={() => go(today)}>Today</button><button className="btn" aria-label="Next week" onClick={() => go(shift(date, 7))}>›</button></div>
       <span className="gap" />{who}
       <button className="btn dk new" aria-label="Add" onClick={() => newTask()}><span>Add</span></button>
     </header>
@@ -163,12 +163,9 @@ export function App() {
           <div className="big">{+date.slice(8)}</div>
           <div>
             <h1>{say(date, { weekday: 'long' })}</h1>
-            <div className="month"><span className="wide">{say(date, { month: 'long', year: 'numeric' })}</span><span className="slim">{say(date, { month: 'short', year: 'numeric' })}</span>
-              <button aria-label="Previous week" onClick={() => go(shift(date, -7))}>‹</button><button aria-label="Next week" onClick={() => go(shift(date, 7))}>›</button>
-              {date !== today && <button className="back" onClick={() => go(today)}>Today</button>}
-            </div>
+            <div className="month"><span className="wide">{say(date, { month: 'long', year: 'numeric' })}</span><span className="slim">{say(date, { month: 'short', year: 'numeric' })}</span></div>
           </div>
-          <span className="gap" />{who}
+          <span className="gap" />{date !== today && <button className="btn back" onClick={() => go(today)}>Today</button>}{who}
           <button className="btn dk new" aria-label="Add" onClick={() => newTask()}><span>Add</span></button>
         </header>
         <Week date={date} today={today} go={go} />
@@ -235,7 +232,7 @@ function Add({ label, onAdd }: { label: string; onAdd: (t: string) => void }) {
 }
 
 function Week({ date, today, go }: { date: string; today: string; go: (d: string) => void }) {
-  return <div className="wk">{weekOf(date).map(d => <button key={d} className={`${d === date ? 'on' : ''} ${d === today ? 'today' : ''}`} aria-pressed={d === date} aria-label={say(d, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => go(d)}>{say(d, { weekday: 'short' })}<b>{+d.slice(8)}</b></button>)}</div>
+  return <div className="wk"><button className="turn" aria-label="Previous week" onClick={() => go(shift(date, -7))}>‹</button>{weekOf(date).map(d => <button key={d} className={`${d === date ? 'on' : ''} ${d === today ? 'today' : ''}`} aria-pressed={d === date} aria-label={say(d, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => go(d)}>{say(d, { weekday: 'short' })}<b>{+d.slice(8)}</b></button>)}<button className="turn" aria-label="Next week" onClick={() => go(shift(date, 7))}>›</button></div>
 }
 
 function Sheet({ close, label, children }: { close: () => void; label: string; children: ReactNode }) {
