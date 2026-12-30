@@ -118,11 +118,10 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .habits .R header{margin-bottom:22px}.habits .lists>h2{margin-top:0}.grids{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 36px}.grids h2{font-size:15px;margin:0 0 9px;overflow-wrap:anywhere}
 .sq{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.sq button{aspect-ratio:1;border-radius:5px;background:#f1f1f2}.sq button:enabled:hover{background:#e6e6e8}.sq [aria-checked=true],.sq [aria-checked=true]:enabled:hover{background:var(--f);box-shadow:inset 0 0 0 1.5px var(--t)}.sq :disabled{background:none;box-shadow:inset 0 0 0 1px var(--l)}
 
-.exam{background:var(--f);color:var(--t);border-radius:12px;padding:20px 22px;display:flex;align-items:flex-end;gap:14px;font-weight:500;line-height:20px}.exam b{font-size:60px;font-weight:600;letter-spacing:-.05em;line-height:.85}
-.study .L .exam,.study .L h2{display:none}.study .pills{margin:0 0 10px;padding:0}.study .R section:first-child h2{margin-top:4px}
-.time{display:flex;align-items:center;min-height:52px;border-bottom:1px solid var(--l);font-size:14px;font-weight:500;color:var(--g)}.time.today{color:var(--red)}.time>span{flex:none;width:68px}
-.time button{flex:1;min-width:0;display:flex;align-items:baseline;gap:12px;text-align:left;background:var(--f);color:var(--t);border-radius:7px;padding:8px 13px;font-size:15px;font-weight:500}.time small{color:inherit;overflow:hidden;text-overflow:ellipsis}.time .done{text-decoration:line-through}
-.time .past{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--f) 62%,#fff) 0 6px,color-mix(in srgb,var(--f) 28%,#fff) 6px 12px)}
+.slot{display:flex;align-items:baseline;gap:12px;width:100%;text-align:left;background:var(--f);color:var(--t);border-radius:12px;padding:14px 16px;font-weight:500}.slot b{font-size:17px;font-weight:600}
+.learn h2 button{font:inherit;text-align:left;overflow-wrap:anywhere}.learn h2 .done{color:var(--g);text-decoration:line-through}.log section:first-child h2{margin-top:10px}
+.note{display:flex;align-items:baseline;gap:12px;width:100%;text-align:left;padding:8px 0;border-bottom:1px solid var(--l);line-height:20px;overflow-wrap:anywhere}.note span:first-child{flex:1}.note .pill{flex:none;max-width:45%}
+.log .add span{display:none}.ev .name small{color:inherit;opacity:.8;overflow:hidden;text-overflow:ellipsis;line-height:inherit}.ev.short .name small{font-size:12px}
 
 .week7{display:flex;gap:4px;padding:6px 0}.week7 button{width:28px;height:28px;border-radius:50%;font-size:13px;font-weight:500;background:#f1f1f2;color:var(--g)}.week7 [aria-pressed=true]{background:#1d1d20;color:#fff}
 
@@ -156,6 +155,5 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
   .page{overflow-y:auto}.page .L,.page .R,.page .lists{flex:none;overflow:visible}.page .lists{padding-bottom:0}.page .R .lists{padding-bottom:24px}.page .L header{margin:4px 0 12px}.page .L h1{font-size:24px}.page .R header{margin-top:14px}
   .f select{font-size:16px}
   .last,.habits .R header{display:none}.grids{gap:20px 22px;padding-top:22px}
-  .study .L .exam{display:flex}.study .L h2{display:flex}.study .R .exam{display:none}.study .pills{margin:0 0 12px}.study .R section:first-of-type h2{margin-top:22px}
-  .week7 button{width:34px;height:34px}
+  .week7 button{width:34px;height:34px}.log section:first-child h2{margin-top:26px}
 }

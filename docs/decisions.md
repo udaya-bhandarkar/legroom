@@ -2,7 +2,8 @@
 
 ## What it must do
 
-- Plan days and weeks, bigger goals, habits and study. Meals and shopping were built, then dropped on 30 December 2026: not needed.
+- Plan days and weeks, bigger goals, habits and learning. Meals and shopping were built, then dropped on 30 December 2026: not needed.
+- Learn replaced a Study page built around exams. It is for picking up new things for work every day.
 - Show a day as a list beside the hours. Drag from the list to the hours to give something a time.
 - Show events from Google or Apple calendars.
 - Send reminders on the Mac and the phone.
@@ -33,6 +34,4 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 - The calendar to connect is Google Calendar.
 - An unfinished thing carries over whether or not it had a time. Ticking it stops that, so things on the hours have a tick circle too.
 
-## Still open
-
-- Where the app is hosted, and at what address.
+- Online at https://legroom-planner.vercel.app, on Vercel's free plan. Every push to `main` goes live.

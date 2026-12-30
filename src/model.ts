@@ -3,17 +3,19 @@ import type { Item, Items } from './sync.ts'
 
 /** One with `repeat` (weekdays, Monday is 0) is a series starting on `date`. It is never shown itself: its days are, each with the id
  *  "series:date" and `of` set. Changing one day saves it under that id, and a deleted one is a day skipped. */
-/** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). A `session` is a time set aside to study, not a topic. */
+/** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). A `session` is a time set aside to learn, not a topic. */
 export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string; session?: boolean; repeat?: number[]; until?: string; of?: string; remind?: number }
 export type Timed = Task & { start: number; len: number }
 /** A linked calendar. Its private link stays on the server. */
 export type Cal = { id: string; name: string; group: string; on: boolean }
 export type Habit = { id: string; title: string; pos: number }
-/** A study subject is a goal with `study` set. Its date is the exam. */
+/** Something being learned is a goal with `study` set. */
 export type Goal = { id: string; title: string; pos: number; group: string; date?: string; done?: string; study?: boolean }
+/** A line about what was learned on a day. */
+export type Note = { id: string; title: string; date: string; pos: number }
 
 /** Colour classes. */
-export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Study'], ['run', 'Fitness'], ['room', 'Home']] as const
+export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Learning'], ['run', 'Fitness'], ['room', 'Home']] as const
 export const SNAP = 15
 
 const DAY = 864e5
@@ -73,6 +75,17 @@ export function fromHere(items: Items, id: string, next: Task | null): Change[] 
 }
 /** A goal's steps, soonest first, with undated ones at the end. */
 export const steps = (ts: Task[], goal: string) => ts.filter(t => t.goal === goal).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : (a.start ?? -1) - (b.start ?? -1) || byPos(a, b))
+/** The next topic to learn: from one skill, or from all of them in order. */
+export const nextTopic = (items: Items, skill?: string) => goals(items).filter(g => g.study && !g.done && (!skill || g.id === skill))
+  .flatMap(g => saved(items).filter(t => t.goal === g.id && !t.session && !t.repeat && !t.done).sort(byPos))[0]
+/** What was learned, newest day first: lines written, and topics ticked off with the skill they belong to. Topics outlive a deleted skill. */
+export function learned(items: Items): { date: string; notes: Note[]; topics: (Task & { skill: string })[] }[] {
+  const days = new Map<string, { date: string; notes: Note[]; topics: (Task & { skill: string })[] }>()
+  const on = (date: string) => { if (!days.has(date)) days.set(date, { date, notes: [], topics: [] }); return days.get(date)! }
+  for (const n of all<Note>(items, 'topic').sort(byPos)) on(n.date).notes.push(n)
+  for (const t of saved(items).sort(byPos)) { const g = t.goal ? items[t.goal]?.data : undefined; if (t.done && !t.session && g?.study) on(t.done).topics.push({ ...t, skill: g.title as string }) }
+  return [...days.values()].sort((a, b) => a.date < b.date ? 1 : -1)
+}
 export const habits = (items: Items) => all<Habit>(items, 'habit').sort(byPos)
 export const cals = (items: Items) => all<Cal>(items, 'settings').filter(c => c.id.startsWith('cal:'))
 export const tickId = (habit: string, date: string) => `${habit}:${date}`

@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
 import { addCalendar, removeCalendar, ringOff, ringOn, signIn, signOut, useCloud } from './cloud.ts'
-import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
+import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, learned, localToday, minutes, nextTopic, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, weekday, weekOf, write, type Goal, type Habit, type Note, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 import type { Items } from './sync.ts'
 
-const TABS = [['Day', 'room'], ['Week', 'work'], ['Goals', 'run'], ['Habits', 'me'], ['Study', 'es']]
+const TABS = [['Day', 'room'], ['Week', 'work'], ['Goals', 'run'], ['Habits', 'me'], ['Learn', 'es']]
 /** Height of an hour on each page. */
-const HOUR = { Day: 44, Week: 40, Goals: 44, Habits: 44, Study: 44 }
+const HOUR = { Day: 44, Week: 40, Goals: 44, Habits: 44, Learn: 44 }
 type Tab = keyof typeof HOUR
-type Kind = 'task' | 'habit' | 'goal'
+type Kind = 'task' | 'habit' | 'goal' | 'topic'
 type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string; goal?: string; session?: boolean; study?: boolean; repeat?: number[]; of?: string; remind?: number }
 type Drag = { t: Task; start: number; len: number; x: number; y: number; over: 'hours' | 'slot' | ''; date: string }
 
 type Meet = Meeting & { cal: string; group: string }
 
-const put = (kind: Kind, { id, ...data }: Task | Habit | Goal) => save({ id, kind, data, deleted: false })
+const put = (kind: Kind, { id, ...data }: Task | Habit | Goal | Note) => save({ id, kind, data, deleted: false })
 const tick = (t: Task, today: string) => put('task', { ...t, done: t.done ? undefined : today })
 
 const ticked = (items: Items, habit: string, date: string) => { const i = items[tickId(habit, date)]; return !!i && !i.deleted }
@@ -43,7 +43,7 @@ export function App() {
   const [tab, setTab] = useState(() => (TABS.map(([t]) => t).find(t => location.hash === `#${t.toLowerCase()}`) ?? 'Day') as Tab), PX = HOUR[tab]
 
   const date = picked || today, go = (d: string) => setPicked(d === today ? '' : d)
-  // Things that repeat are worked out for the weeks on show, and this week and next for Goals and Study.
+  // Things that repeat are worked out for the weeks on show, and this week and next for Goals and Learn.
   const [a, b] = [weekOf(date), weekOf(today)], all = tasks(items, a[0] < b[0] ? a[0] : b[0], a[6] > shift(b[6], 7) ? a[6] : shift(b[6], 7)), hs = habits(items), gs = goals(items), shownCals = cals(items).filter(c => c.on)
   const plan = (d: string) => {
     const meets: Meet[] = shownCals.flatMap(c => (cloud.calendars[c.id]?.on(d) ?? []).map(e => ({ ...e, cal: c.name, group: c.group })))
@@ -114,7 +114,7 @@ export function App() {
       if ('cal' in t) return <div key={t.id} style={spot} className={`ev ${t.group} ${isPast(d, t.start + t.len) ? 'past' : ''} ${small}`}><button className="name" title={t.title} aria-label={`${t.title}, ${times}`} onClick={() => setMeet(t)}>{t.title}</button></div>
       const moving = held?.t.id === t.id
       return <div key={t.id} className={`ev ${t.group ?? 'none'} ${t.done || isPast(d, t.start + t.len) ? 'past' : ''} ${t.done ? 'done' : ''} ${small} ${moving ? 'held' : ''}`} style={spot} onPointerDown={e => press(e, t)}>
-        <button className="name" title={t.title} onClick={() => edit(t)} aria-label={`${t.title}, ${times}`}>{t.title}{moving && <em>{clock(t.start)}–{clock(t.start + t.len)}</em>}</button>
+        <button className="name" title={t.title} onClick={() => edit(t)} aria-label={`${t.title}, ${times}`}>{t.title}{d === today && t.session && !t.done && !moving && <small>{nextTopic(items, t.goal)?.title}</small>}{moving && <em>{clock(t.start)}–{clock(t.start + t.len)}</em>}</button>
         <Tick title={t.title} on={!!t.done} onTick={() => tick(t, today)} />
         <span className="grip" onPointerDown={e => press(e, t, true)} />
       </div>
@@ -161,7 +161,7 @@ export function App() {
   </main>
 
   return <>
-    {tab === 'Study' ? <Study list={gs.filter(g => g.study)} all={all} today={today} who={who} picked={goal} pick={setGoal} edit={setEditing} /> : tab === 'Habits' ? <Habits list={hs} items={items} today={today} who={who} edit={setEditing} /> : tab === 'Goals' ? <Goals list={gs.filter(g => !g.study)} all={all} today={today} who={who} picked={goal} pick={setGoal} edit={setEditing} /> : tab === 'Week' ? weekPage() : <main className={`book ${view}`}>
+    {tab === 'Learn' ? <Learn list={gs.filter(g => g.study)} all={all} items={items} today={today} minute={minute} who={who} edit={setEditing} /> : tab === 'Habits' ? <Habits list={hs} items={items} today={today} who={who} edit={setEditing} /> : tab === 'Goals' ? <Goals list={gs.filter(g => !g.study)} all={all} today={today} who={who} picked={goal} pick={setGoal} edit={setEditing} /> : tab === 'Week' ? weekPage() : <main className={`book ${view}`}>
       <div className="L" data-slot={date}>
         <header className="top">
           <div className="big">{+date.slice(8)}</div>
@@ -226,10 +226,10 @@ function Row({ title, on, group = '', side, onTick, onOpen, onPress }: { title: 
   return <div className={`k ${group} ${on ? 'done' : ''}`} onPointerDown={onPress}><Tick title={title} on={on} onTick={onTick} /><button className="name" onClick={onOpen}>{title}</button>{side}</div>
 }
 
-function Add({ label, onAdd }: { label: string; onAdd: (t: string) => void }) {
+function Add({ label, hint = 'Add', onAdd }: { label: string; hint?: string; onAdd: (t: string) => void }) {
   const [v, set] = useState('')
   const done = () => { if (v.trim()) onAdd(v.trim()); set('') }
-  return <form className="k add" onSubmit={e => { e.preventDefault(); done() }}><span>+</span><input value={v} maxLength={200} placeholder="Add" aria-label={label} onChange={e => set(e.target.value)} onBlur={done} /></form>
+  return <form className="k add" onSubmit={e => { e.preventDefault(); done() }}><span>+</span><input value={v} maxLength={500} placeholder={hint} aria-label={label} onChange={e => set(e.target.value)} onBlur={done} /></form>
 }
 
 function Week({ date, today, go }: { date: string; today: string; go: (d: string) => void }) {
@@ -277,34 +277,34 @@ function Goals({ list, all, today, who, picked, pick, edit }: Plans) {
   </main>
 }
 
-/** A subject's topics on the left, the exam and study times on the right. */
-function Study({ list, all, today, who, picked, pick, edit }: Plans) {
-  const sub = list.find(g => g.id === picked) ?? list[0], mine = sub ? steps(all, sub.id) : [], monday = weekOf(today)[0]
-  const left = sub?.date ? idx(sub.date) - idx(today) : -1
-  const exam = sub?.date && left >= 0 && <div className="exam es"><b>{left}</b><span>{left === 1 ? 'day' : 'days'} to the exam<br />{say(sub.date, { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>
-  const by = (d: string) => { const n = idx(d) - idx(today); return n === 0 ? 'today' : n > 0 && n < 7 ? `by ${say(d, { weekday: 'long' })}` : near(d, today) }
-  const pos = Math.max(0, ...all.map(t => t.pos)) + 1
-  const week = (from: string) => mine.filter(t => t.date >= from && t.date < shift(from, 7) && (t.session || isTimed(t)))
-  return <main className="book page study">
+/** What to learn next on the left, what was learned on the right. */
+function Learn({ list, all, items, today, minute, who, edit }: Omit<Plans, 'picked' | 'pick'> & { items: Items; minute: number }) {
+  const slot = all.filter(t => t.session && isTimed(t) && !t.done && (t.date > today || t.date === today && t.start + t.len > minute)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.start! - b.start!)[0] as Timed | undefined
+  const days = learned(items), log = days[0]?.date === today ? days : [{ date: today, notes: [], topics: [] }, ...days], pos = Math.max(0, ...all.map(t => t.pos)) + 1
+  const name = (d: string) => { const n = idx(today) - idx(d); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n > 0 && n < 7 ? say(d, { weekday: 'long' }) : near(d, today) }
+  return <main className="book page learn">
     <div className="L">
-      <header><h1>{sub?.title ?? 'Study'}</h1><span className="gap" />{sub && <button className="btn" onClick={() => edit({ kind: 'goal', ...sub, date: sub.date ?? '' })}>Edit</button>}{who}<button className="btn dk new" aria-label="New subject" onClick={() => edit({ kind: 'goal', title: '', date: '', group: 'es', study: true })}><span>New subject</span></button></header>
-      {sub && <div className="lists" key={sub.id}>
-        {list.length > 1 && <div className="pills">{list.map(g => <button key={g.id} className="pill es" aria-pressed={g === sub} onClick={() => pick(g.id)}>{g.title}</button>)}</div>}
-        {exam}
-        <Head group="es">Topics</Head>
-        {mine.filter(t => !t.session && !t.of).sort((a, b) => a.pos - b.pos).map(t => <Row key={t.id} title={t.title} on={!!t.done} group="es" side={t.date && !t.done && <small>{by(t.date)}</small>} onTick={() => tick(t, today)} onOpen={() => edit({ kind: 'task', ...t })} />)}
-        <Add label="Add a topic" onAdd={title => put('task', { id: crypto.randomUUID(), title, date: '', goal: sub.id, group: 'es', pos })} />
-      </div>}
+      <header><h1>Learn</h1><span className="gap" />{who}<button className="btn dk new" aria-label="New skill" onClick={() => edit({ kind: 'goal', title: '', date: '', group: 'es', study: true })}><span>New skill</span></button></header>
+      <div className="lists">
+        {slot ? <button className="slot es" onClick={() => edit({ kind: 'task', ...slot })}><b>{clock(slot.start)} to {clock(slot.start + slot.len)}</b><span>{slot.date === today ? 'today' : slot.date === shift(today, 1) ? 'tomorrow' : say(slot.date, { weekday: 'long' })}</span></button>
+          : <button className="k add more" onClick={() => edit({ kind: 'task', title: 'Learn', date: today, start: 1080, len: 20, group: 'es', session: true, repeat: [0, 1, 2, 3, 4] })}><span>+</span>Set a daily time</button>}
+        {list.map(g => <section key={g.id} aria-label={g.title}>
+          <Head group="es"><button className={g.done ? 'done' : ''} onClick={() => edit({ kind: 'goal', ...g, date: '' })}>{g.title}</button></Head>
+          {!g.done && <>
+            {all.filter(t => t.goal === g.id && !t.session && !t.of && (!t.done || t.done === today)).map(t => <Row key={t.id} title={t.title} on={!!t.done} group="es" side={t.date && <small>{near(t.date, today)}</small>} onTick={() => tick(t, today)} onOpen={() => edit({ kind: 'task', ...t })} />)}
+            <Add label={`Add to ${g.title}`} onAdd={title => put('task', { id: crypto.randomUUID(), title, date: '', goal: g.id, group: 'es', pos })} />
+          </>}
+        </section>)}
+      </div>
     </div>
-    <div className="R es">{sub && <div className="lists">
-      {exam}
-      {[monday, shift(monday, 7)].map((from, i) => (i === 0 || week(from).length > 0) && <section key={from}>
-        <Head group="es">{i ? 'Next week' : 'This week'}</Head>
-        {week(from).map(t => <div key={t.id} className={`time ${t.date === today ? 'today' : ''}`}><span>{say(t.date, { weekday: 'short' })} {+t.date.slice(8)}</span>
-          <button className={`${t.done || t.date < today ? 'past' : ''} ${t.done ? 'done' : ''}`} onClick={() => edit({ kind: 'task', ...t })}>{isTimed(t) ? `${clock(t.start)} to ${clock(t.start + t.len)}` : 'Any time'}{t.title !== sub.title && <small>{t.title}</small>}</button></div>)}
+    <div className="R"><div className="lists log">
+      {log.map(({ date, notes, topics }) => <section key={date}>
+        <h2>{name(date)}</h2>
+        {notes.map(n => <button key={n.id} className="note" onClick={() => edit({ kind: 'topic', ...n })}>{n.title}</button>)}
+        {topics.map(t => <button key={t.id} className="note" onClick={() => edit({ kind: 'task', ...t })}><span>{t.title}</span><span className="pill es">{t.skill}</span></button>)}
+        {date === today && <Add label="What did you learn today?" hint="What did you learn today?" onAdd={title => put('topic', { id: crypto.randomUUID(), title, date, pos: Math.max(0, ...notes.map(n => n.pos)) + 1 })} />}
       </section>)}
-      <button className="k add more" onClick={() => edit({ kind: 'task', title: sub.title, date: today, start: 1020, len: 60, goal: sub.id, group: 'es', session: true })}><span>+</span>Add a study time</button>
-    </div>}</div>
+    </div></div>
     <div className="fold" />
   </main>
 }
@@ -347,19 +347,20 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
     ev.preventDefault()
     const title = v.title.trim(), id = v.id ?? crypto.randomUUID()
     if (!title) return
-    if (v.kind === 'habit') put('habit', { id, title, pos: v.pos ?? pos })
-    else if (v.kind === 'goal') { put('goal', { id, title, pos: v.pos ?? pos, group: v.group ?? 'me', date: v.date || undefined, done: v.done, study: v.study }); made(id) }
+    if (v.kind === 'topic') put('topic', { id, title, date: v.date, pos: v.pos ?? pos })
+    else if (v.kind === 'habit') put('habit', { id, title, pos: v.pos ?? pos })
+    else if (v.kind === 'goal') { put('goal', { id, title, pos: v.pos ?? pos, group: v.group ?? 'me', date: (!v.study && v.date) || undefined, done: v.done, study: v.study }); made(id) }
     else {
       const start = v.date ? minutes(from) : undefined, len = start === undefined ? undefined : Math.min(1440 - start, end !== undefined && end > start ? end - start : 60)
-      const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, done: v.done, goal: v.goal, session: v.goal ? v.session : undefined, of: v.of, repeat: v.date && !alone ? v.repeat : undefined, remind: v.remind || undefined }
+      const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, done: v.done, goal: v.goal, session: v.session, of: v.of, repeat: v.date && !alone ? v.repeat : undefined, remind: v.remind || undefined }
       save(...later ? fromHere(items, id, { ...t, id: crypto.randomUUID(), of: undefined }) : write(t))
     }
     close()
   }
   return <Sheet close={close} label={e.title || 'New'}><form onSubmit={submit}>
     <div className={`title ${v.kind === 'habit' ? 'me' : v.group ?? ''}`}>
-      {v.kind !== 'habit' && v.id && <Tick title="Done" on={!!v.done} onTick={() => up({ done: v.done ? undefined : today })} />}
-      <input value={v.title} maxLength={200} placeholder="What?" aria-label="Name" autoFocus={!v.id} required onChange={x => up({ title: x.target.value })} />
+      {(v.kind === 'task' || v.kind === 'goal') && v.id && <Tick title="Done" on={!!v.done} onTick={() => up({ done: v.done ? undefined : today })} />}
+      <input value={v.title} maxLength={500} placeholder="What?" aria-label="Name" autoFocus={!v.id} required onChange={x => up({ title: x.target.value })} />
     </div>
     {v.kind === 'task' && <>
       {series && <div className="f"><span>Change</span><div className="pills">{[false, true].map(l => <button type="button" key={+l} className="pill none" aria-pressed={later === l} onClick={() => { setLater(l); up({ date: e.date, repeat: l ? series.repeat : undefined }) }}>{l ? 'This and later' : 'Only this day'}</button>)}</div></div>}
@@ -371,13 +372,14 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
       }} />{start !== undefined && <>to <input type="time" aria-label="To" value={to} onChange={x => setTo(x.target.value)} /><button type="button" className="clear" onClick={() => { setFrom(''); setTo('') }}>Clear</button></>}</div>}
       {v.date && start !== undefined && <label className="f"><span>Remind</span><select value={v.remind ?? 0} onChange={x => up({ remind: +x.target.value })}>{REMIND.map(([n, t]) => <option key={n} value={n}>{t}</option>)}</select></label>}
       {v.date && !alone && <div className="f"><span>Repeat</span><div className="week7">{weekOf(today).map((d, i) => { const on = !!v.repeat?.includes(weekday(d)); return <button type="button" key={i} aria-pressed={on} aria-label={`Every ${say(d, { weekday: 'long' })}`} onClick={() => up({ repeat: on ? v.repeat!.filter(x => x !== i) : [...v.repeat ?? [], i].sort() })}>{LETTERS[i]}</button> })}</div></div>}
-      {goals.length > 0 && <label className="f"><span>{goals.find(g => g.id === v.goal)?.study ? 'Subject' : 'Goal'}</span><select value={v.goal ?? ''} onChange={x => up({ goal: x.target.value || undefined, group: goals.find(g => g.id === x.target.value)?.group })}><option value="">None</option>{goals.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}</select></label>}
-      {!v.goal && <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={g => up({ group: v.group === g ? undefined : g })} /></div>}
+      {goals.length > 0 && <label className="f"><span>{goals.find(g => g.id === v.goal)?.study || v.session ? 'Skill' : 'Goal'}</span><select value={v.goal ?? ''} onChange={x => up({ goal: x.target.value || undefined, group: goals.find(g => g.id === x.target.value)?.group ?? (v.session ? 'es' : undefined) })}><option value="">{v.session ? 'Any' : 'None'}</option>{goals.filter(g => !v.session || g.study).map(g => <option key={g.id} value={g.id}>{g.title}</option>)}</select></label>}
+      {!v.goal && !v.session && <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={g => up({ group: v.group === g ? undefined : g })} /></div>}
       <label className="f"><span>Notes</span><textarea rows={1} maxLength={4000} placeholder="Add a note" value={v.note ?? ''} onChange={x => up({ note: x.target.value })} /></label>
     </>}
-    {v.kind === 'goal' && <>
-      <label className="f"><span>{v.study ? 'Exam' : 'By'}</span><input type="date" value={v.date} min="2000-01-01" max="2099-12-31" onChange={x => up({ date: x.target.value })} /></label>
-      {!v.study && <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={group => up({ group })} /></div>}
+    {v.kind === 'topic' && <label className="f"><span>Day</span><input type="date" required value={v.date} min="2000-01-01" max="2099-12-31" onChange={x => up({ date: x.target.value })} /></label>}
+    {v.kind === 'goal' && !v.study && <>
+      <label className="f"><span>By</span><input type="date" value={v.date} min="2000-01-01" max="2099-12-31" onChange={x => up({ date: x.target.value })} /></label>
+      <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={group => up({ group })} /></div>
     </>}
     <div className="acts">{v.id && <button type="button" className="btn del" onClick={() => {
       // A goal takes its unfinished steps with it. Finished ones stay on their days.
@@ -386,7 +388,7 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
       else {
         const back = save({ id: id!, kind, data, deleted: true }, ...left.map(({ id, ...data }) => ({ id, kind: 'task' as const, data, deleted: true })))
         // A day that was never saved has nothing to go back to, so it is saved now.
-        removed(series && !items[id!] ? () => { put('task', { ...data, id: id! } as Task) } : back, left.length ? `${e.study ? 'Subject' : 'Goal'} and ${left.length} ${e.study ? 'item' : 'step'}${left.length === 1 ? '' : 's'} deleted` : undefined)
+        removed(series && !items[id!] ? () => { put('task', { ...data, id: id! } as Task) } : back, left.length ? `${e.study ? 'Skill' : 'Goal'} and ${left.length} ${e.study ? 'item' : 'step'}${left.length === 1 ? '' : 's'} deleted` : undefined)
       }
       close()
     }}>Delete</button>}<span className="gap" /><button className="btn dk">Save</button></div>
