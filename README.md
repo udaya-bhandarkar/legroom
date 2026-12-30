@@ -13,9 +13,7 @@ The Week page: the same things across seven days. Drag anything of your own to a
 
 The Goals page: each goal has steps, and its bar fills as they are ticked. A step is a to-do, so one with a date also shows on that day.
 
-The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it.
-
-The Meals page: type a dinner for each day, which also shows in Day and Week. The shopping list groups things by when they are needed. Bought things leave the list the next day. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
+The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
 ## Run it
 

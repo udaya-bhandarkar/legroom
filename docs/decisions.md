@@ -2,7 +2,7 @@
 
 ## What it must do
 
-- Plan days and weeks, bigger goals, habits, meals and study.
+- Plan days and weeks, bigger goals, habits and study. Meals and shopping were built, then dropped on 30 December 2026: not needed.
 - Show a day as a list beside the hours. Drag from the list to the hours to give something a time.
 - Show events from Google or Apple calendars.
 - Send reminders on the Mac and the phone.
@@ -35,5 +35,4 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 
 ## Still open
 
-- Whether to keep the shopping list, and both Meals and Study.
 - Where the app is hosted, and at what address.

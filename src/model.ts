@@ -8,12 +8,9 @@ export type Timed = Task & { start: number; len: number }
 export type Cal = { id: string; name: string; group: string; on: boolean }
 export type Habit = { id: string; title: string; pos: number }
 export type Goal = { id: string; title: string; pos: number; group: string; date?: string; done?: string }
-/** One dinner a day, so its id is its date. */
-export type Meal = { id: string; title: string; date: string }
-export type Shop = { id: string; title: string; pos: number; date?: string; done?: string }
 
 /** Colour classes. */
-export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Study'], ['meal', 'Meals'], ['run', 'Fitness'], ['room', 'Home']] as const
+export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Study'], ['run', 'Fitness'], ['room', 'Home']] as const
 export const SNAP = 15
 
 const DAY = 864e5
@@ -47,25 +44,6 @@ export const steps = (ts: Task[], goal: string) => ts.filter(t => t.goal === goa
 export const habits = (items: Items) => all<Habit>(items, 'habit').sort(byPos)
 export const cals = (items: Items) => all<Cal>(items, 'settings').filter(c => c.id.startsWith('cal:'))
 export const tickId = (habit: string, date: string) => `${habit}:${date}`
-
-export const mealId = (date: string) => `meal:${date}`
-export const mealOn = (items: Items, date: string) => { const i = items[mealId(date)]; return i && !i.deleted ? { ...i.data, id: i.id } as Meal : undefined }
-
-const shopFor = (d: string, today: string) => {
-  const n = idx(d) - idx(today)
-  if (n <= 0) return 'For today'
-  if (weekday(d) > 4 && weekday(today) < 5 && weekOf(d)[0] === weekOf(today)[0]) return 'For the weekend'
-  return `For ${say(d, n < 7 ? { weekday: 'long' } : { weekday: 'long', day: 'numeric', month: 'long' })}`
-}
-/** The shopping list by when it is needed. Things not bought in time stay under today; bought ones go the day after. */
-export function shopping(items: Items, today: string) {
-  const groups = new Map<string, Shop[]>(), when = (s: Shop) => !s.date ? '9' : s.date < today ? today : s.date
-  for (const s of all<Shop>(items, 'shop').filter(s => !s.done || s.done === today).sort((a, b) => when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : byPos(a, b))) {
-    const g = s.date ? shopFor(s.date, today) : 'Any day'
-    groups.set(g, [...groups.get(g) ?? [], s])
-  }
-  return [...groups]
-}
 
 export const isTimed = (t: Task): t is Timed => t.start !== undefined && t.len !== undefined
 /** `carried` is everything unfinished from earlier days. It shows on today only, and stays there for the day once ticked. */

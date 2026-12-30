@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, goals, place, range, shopping, since, steps, tasks, weekOf, type Task } from './model.ts'
+import { columns, dayOf, goals, place, range, since, steps, tasks, weekOf, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
 
@@ -30,12 +30,6 @@ test('goals: steps take the goal colour, sort by day, and undated ones never lan
   eq(ts.find(t => t.id === 'lost')!.goal, undefined)
   const d = dayOf(ts, '2027-01-06', '2027-01-06')
   eq([d.todo, d.carried].map(l => l.map(t => t.id)), [['lost'], ['soon']])
-})
-test('shopping: grouped by when it is needed, late things stay, bought things go the next day', () => {
-  const add = (id: string, date?: string, done?: string) => [id, { id, kind: 'shop', data: { title: id, pos: 0, date, done }, deleted: false, at: 1 }]
-  const on = (today: string) => shopping(Object.fromEntries([add('any'), add('late', '2027-01-04'), add('rice', '2027-01-06', '2027-01-06'), add('sun', '2027-01-10'), add('sat', '2027-01-09'), add('thu', '2027-01-07'), add('far', '2027-01-16'), add('old', '2027-01-04', '2027-01-04')]), today).map(([g, l]) => [g, ...l.map(s => s.id)])
-  eq(on('2027-01-06'), [['For today', 'late', 'rice'], ['For Thursday', 'thu'], ['For the weekend', 'sat', 'sun'], ['For Saturday 16 January', 'far'], ['Any day', 'any']])
-  eq(on('2027-01-09'), [['For today', 'late', 'sat', 'thu'], ['For Sunday', 'sun'], ['For Saturday 16 January', 'far'], ['Any day', 'any']])
 })
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])
