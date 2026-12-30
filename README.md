@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-`npm test` runs the checks, including the database rules on a local copy of Postgres. `.env.local` needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`, the same values as Headroom.
+`npm test` runs the checks, including the database rules on a local copy of Postgres. `.env` holds the Supabase address and publishable key, the same as Headroom's. Both are public; never put a secret key there.
 
 ## Supabase setup
 
