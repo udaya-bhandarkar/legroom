@@ -1,13 +1,14 @@
 // What a day is made of. Dates are ISO strings in the person's own time zone; times are minutes after midnight.
 import type { Item, Items } from './sync.ts'
 
-/** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). */
-export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string }
+/** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). A `session` is a time set aside to study, not a topic. */
+export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string; session?: boolean }
 export type Timed = Task & { start: number; len: number }
 /** A linked calendar. Its private link stays on the server. */
 export type Cal = { id: string; name: string; group: string; on: boolean }
 export type Habit = { id: string; title: string; pos: number }
-export type Goal = { id: string; title: string; pos: number; group: string; date?: string; done?: string }
+/** A study subject is a goal with `study` set. Its date is the exam. */
+export type Goal = { id: string; title: string; pos: number; group: string; date?: string; done?: string; study?: boolean }
 
 /** Colour classes. */
 export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Study'], ['run', 'Fitness'], ['room', 'Home']] as const

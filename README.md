@@ -13,7 +13,9 @@ The Week page: the same things across seven days. Drag anything of your own to a
 
 The Goals page: each goal has steps, and its bar fills as they are ticked. A step is a to-do, so one with a date also shows on that day.
 
-The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
+The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it.
+
+The Study page: each subject has topics, study times and a countdown to its exam. Study times and dated topics also show on their days. A subject is stored as a goal with `study` set. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
 ## Run it
 
