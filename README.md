@@ -36,3 +36,10 @@ Done on 30 December 2026 in Headroom's project:
 2. Allowed `http://localhost:5210/` under Authentication, URL Configuration, Redirect URLs. A hosted address needs adding there too.
 
 3. Ran `supabase/migrations/20261230230000_planner_calendars.sql`. It turns on Supabase's free `http` extension, which fetches the calendar, and adds a table for the private calendar links. Devices can add or remove a link but never read it back.
+
+Still to do, for reminders:
+
+4. Add an Edge Function named `remind` from `supabase/functions/remind/index.ts`, with "Verify JWT" turned off.
+5. Run `supabase/migrations/20261231000000_planner_reminders.sql`. It turns on the free `pg_cron` extension.
+
+Each device works out its own reminders for the next 30 days and leaves the list on the server, so Legroom has to be opened at least once a month. The function makes its own signing key the first time it runs; nobody needs to see it.

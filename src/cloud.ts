@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { createClient, type User } from '@supabase/supabase-js'
 import { readCalendar, type Calendar } from './calendar.ts'
-import { cals, type Cal } from './model.ts'
+import { cals, reminders, type Cal } from './model.ts'
 import type { Row as MoneyRow } from './money.ts'
 import { disk, hooks, save } from './store.ts'
 import { empty, sync, type Api, type Item, type Row } from './sync.ts'
@@ -12,10 +12,10 @@ const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_
 if (back) sb.auth.initialize().then(({ error }) => { history.replaceState(null, '', location.pathname); if (error) say({ note: "Sign-in didn't finish. Please try again." }) })
 
 type Kind = 'off' | 'syncing' | 'synced' | 'offline' | 'problem' | 'other'
-export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[]; calendars: Record<string, Calendar>; calFail: string[] }
+export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[]; calendars: Record<string, Calendar>; calFail: string[]; ring: boolean }
 const MONEY = 'planner-money'
 const kept = (): MoneyRow[] => { try { return JSON.parse(localStorage.getItem(MONEY) ?? '[]') } catch { return [] } }
-let now: Cloud = { kind: 'off', email: '', note: '', money: kept(), calendars: {}, calFail: [] }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
+let now: Cloud = { kind: 'off', email: '', note: '', money: kept(), calendars: {}, calFail: [], ring: false }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
 const seers = new Set<() => void>()
 const say = (n: Partial<Cloud>) => { now = { ...now, ...n }; seers.forEach(f => f()) }
 export const useCloud = () => useSyncExternalStore(f => { seers.add(f); return () => { seers.delete(f) } }, () => now)
@@ -83,6 +83,35 @@ export async function removeCalendar({ id, ...data }: Cal): Promise<string> {
   return ''
 }
 
+// Reminders reach this device even when Legroom is closed. The server only holds the ones coming up.
+const subscribed = async () => (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription()
+const tell = (me: string, s: PushSubscription) => { const { endpoint, keys } = s.toJSON(); return call(me, () => sb.rpc('planner_device', { endpoint, p256dh: keys!.p256dh, auth: keys!.auth })) }
+/** Turns reminders on here. Returns what to tell the person if it couldn't. */
+export async function ringOn(): Promise<string> {
+  const me = user
+  if (!me) return 'Sign in first.'
+  if (!('PushManager' in window)) return /iPhone|iPad/.test(navigator.userAgent) ? 'Add Legroom to your Home Screen first: tap Share, then Add to Home Screen. Then turn this on there.' : "This browser can't show reminders."
+  if (await Notification.requestPermission() !== 'granted') return "Notifications are blocked for Legroom. Allow them in your browser's settings, then try again."
+  try {
+    const { data, error } = await sb.functions.invoke('remind', { body: {} })
+    if (error) throw error
+    await navigator.serviceWorker.register('./sw.js')
+    const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: data.key })
+    await tell(me, s); say({ ring: true }); return ''
+  } catch (e) { console.error('Reminders', e); return "Reminders couldn't be turned on. Try again later." }
+}
+export async function ringOff() {
+  const s = await subscribed()
+  if (s) { await call(user, () => sb.rpc('planner_forget_device', { endpoint: s.endpoint })).catch(() => {}); await s.unsubscribe() }
+  say({ ring: false })
+}
+let left = ''
+async function remind(me: string) {
+  const list = reminders(disk.read().items), key = me + JSON.stringify(list)
+  if (key === left) return
+  await call(me, () => sb.rpc('planner_remind', { list })); left = key
+}
+
 function trouble(e: unknown): Partial<Cloud> {
   const { status, code, message } = e as { status?: number; code?: string; message?: string }
   if (!navigator.onLine || status === 0 || (status ?? 0) >= 500) return { kind: 'offline' }
@@ -109,6 +138,7 @@ async function run() {
     } while (again && me === user)
     // Bills are extra: if they can't be read, the last known ones stay.
     await money(me).catch(e => console.error('Headroom bills', e))
+    if (disk.read().user === me) await remind(me).catch(e => console.error('Reminders', e))
     await calendars(me)
   } catch (e) { if (me === user) say(trouble(e)) }
   busy = false
@@ -123,6 +153,7 @@ function setUser(u: User | null) {
   stop(); user = id
   say({ email: u?.email ?? '', kind: id ? 'syncing' : 'off' })
   if (!id) return
+  subscribed().then(async s => { if (s) { await tell(id, s); say({ ring: true }) } }).catch(e => console.error('Reminders', e))
   const nudge = () => soon(150), wake = () => { if (document.visibilityState === 'visible') nudge() }, lost = () => say({ kind: 'offline' })
   const ch = sb.channel('planner').on('postgres_changes', { event: '*', schema: 'public', table: 'planner_items', filter: `user_id=eq.${id}` }, nudge).subscribe()
   const every = setInterval(wake, 60000)
@@ -145,6 +176,7 @@ export async function signOut() {
       const mine = disk.read().user === me
       if (mine) await sync(apiFor(me), disk)
       if (mine && disk.read().unsent.length) throw Error('unsent')
+      await ringOff()
       await sb.auth.signOut({ scope: 'local' })
       setUser(null)
       if (mine) disk.update(empty)

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, fromHere, goals, place, range, since, steps, tasks, weekOf, write, type Task } from './model.ts'
+import { columns, dayOf, fromHere, goals, place, range, reminders, since, steps, tasks, weekOf, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
+import { seal, sign, to64 } from '../supabase/functions/remind/index.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
 
 const eq: typeof assert.deepEqual = assert.deepEqual
@@ -54,6 +55,26 @@ test('repeats: days come from the series, and one day or all later ones can chan
   save(fromHere(l.items, 'n:2027-01-12', null))
   eq(on('2027-01-04', '2027-03-31'), ['01-05 A done', '01-09 A', '01-22 A done'])
 })
+test('reminders: what is coming up, in local time, with done and silenced things left out', () => {
+  const item = (t: Task): [string, Item] => [t.id, { id: t.id, kind: 'task', data: (({ id: _, ...d }) => d)(t), deleted: false, at: 1 }]
+  const at = { start: 600, len: 60 }, items = Object.fromEntries([task('now', at), task('gone', { start: 480, len: 60 }), task('done', { ...at, done: '2027-01-06' }), task('quiet', { ...at, remind: -1 }), task('untimed'),
+    task('early', { ...at, date: '2027-01-07', remind: 1440, start: 660 }), task('far', { ...at, date: '2027-03-01' }), task('summer', { ...at, date: '2027-01-20', remind: 30 }), task('weekly', { ...at, date: '2027-01-08', repeat: [4] })].map(item))
+  const list = reminders(items, new Date('2027-01-06T09:00:00Z'))
+  eq(list.map(r => `${r.tag} ${new Date(r.at).toISOString().slice(5, 16)} ${r.body}`), ['now 01-06T10:00 Now, until 11:00', 'early 01-06T11:00 Tomorrow at 11:00', 'weekly:2027-01-08 01-08T10:00 Now, until 11:00', 'weekly:2027-01-15 01-15T10:00 Now, until 11:00', 'summer 01-20T09:30 At 10:00', 'weekly:2027-01-22 01-22T10:00 Now, until 11:00', 'weekly:2027-01-29 01-29T10:00 Now, until 11:00'])
+  eq(new Date(reminders(Object.fromEntries([item(task('bst', { ...at, date: '2027-07-06' }))]), new Date('2027-07-06T00:00:00Z'))[0].at).toISOString(), '2027-07-06T09:00:00.000Z')
+})
+test('reminders: messages are sealed and signed the standard way', async () => {
+  // The worked example in RFC 8291.
+  const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'base64url')), pub = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8', b = bytes(pub)
+  const jwk = { kty: 'EC', crv: 'P-256', x: to64(b.slice(1, 33)), y: to64(b.slice(33)) }, ec = { name: 'ECDH', namedCurve: 'P-256' }
+  const pair = { publicKey: await crypto.subtle.importKey('jwk', jwk, ec, true, []), privateKey: await crypto.subtle.importKey('jwk', { ...jwk, d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' }, ec, true, ['deriveBits']) }
+  const out = await seal('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', pair, bytes('DGv6ra1nlYgDCS1FRnbzlw'))
+  assert.equal(to64(out), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair
+  const [, head, body, sig] = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=/.exec(await sign('https://fcm.googleapis.com/fcm/send/x', await crypto.subtle.exportKey('jwk', keys.privateKey), 'https://a.example', 0))!
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, keys.publicKey, bytes(sig), Buffer.from(`${head}.${body}`)))
+  eq(JSON.parse(Buffer.from(body, 'base64url').toString()), { aud: 'https://fcm.googleapis.com', exp: 43200, sub: 'https://a.example' })
+})
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])
   eq(c.map(x => [x.col, x.of]), [[0, 2], [1, 2], [0, 2], [0, 1]])
@@ -75,17 +96,20 @@ const A = '00000000-0000-0000-0000-00000000000a', B = '00000000-0000-0000-0000-0
 let db: PGlite
 before(async () => {
   db = new PGlite()
-  await db.exec(`create role anon; create role authenticated; create schema auth; grant usage on schema auth, public to anon, authenticated;
+  await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth; grant usage on schema auth, public to anon, authenticated;
     alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on functions to anon, authenticated;
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
     create publication supabase_realtime; create schema extensions;
     create function extensions.http_set_curlopt(text, text) returns boolean language sql as 'select true';
     create function extensions.http_get(url text) returns table (status integer, content text) language sql as $$ select case when url like '%gone%' then 404 else 200 end, 'BEGIN:VCALENDAR ' || url $$;
+    create table public.calls (url text); create function extensions.http_post(url text, body text, type text) returns void language sql as $$ insert into public.calls values (url) $$;
+    create schema cron; create table cron.job_run_details (end_time timestamptz); create function cron.schedule(text, text, text) returns bigint language sql as 'select 1::bigint';
     insert into auth.users values ('${A}'), ('${B}');`)
   await db.exec(readFileSync(new URL('../supabase/migrations/20261230200000_planner.sql', import.meta.url), 'utf8'))
   // Supabase's web-fetching extension isn't in the local Postgres, so the stand-ins above take its place.
   await db.exec(readFileSync(new URL('../supabase/migrations/20261230230000_planner_calendars.sql', import.meta.url), 'utf8').replace(/^create extension.*$/m, ''))
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261231000000_planner_reminders.sql', import.meta.url), 'utf8').replace(/^create extension.*$/m, ''))
 })
 const as = <T,>(uid: string, sql: string, args: unknown[] = []) => db.transaction(async t => {
   await t.exec(`set local role ${uid ? 'authenticated' : 'anon'}; set local request.uid = '${uid}'`)
@@ -167,4 +191,20 @@ test('calendar files: time zones, repeats, changed and cancelled dates, all-day 
   eq(['2027-01-29', '2027-01-30', '2027-02-01', '2027-02-02'].map(d => on(d).length), [0, 1, 1, 0])
   eq([on('2027-01-15'), on('2027-01-16')], [[['Night', 1380, 60]], [['Night', 0, 60]]])
   eq([on('2027-01-18'), on('2027-01-19')], [[['To midnight', 1320, 120]], []])
+})
+test('reminders: kept privately, sent once when due, only to that person', async () => {
+  const p = 'p'.repeat(87), k = 'k'.repeat(22), url = (x: string) => `https://fcm.googleapis.com/fcm/send/${x}`
+  const device = (u: string, e: string) => as(u, 'select planner_device($1, $2, $3)', [e, p, k]), remind = (u: string, l: object[]) => as(u, 'select planner_remind($1)', [JSON.stringify(l)])
+  await device(A, url('a')); await device(A, url('a')); await device(B, url('b'))
+  for (const e of ['http://fcm.googleapis.com/x', 'https://evil.com/x', 'https://fcm.googleapis.com.evil.com/x', 'https://evil.com/.push.apple.com/']) await assert.rejects(device(A, e), /check constraint/)
+  const soon = Date.now() + 6e4, r = (tag: string, at = soon) => ({ tag, at, title: tag, body: '' })
+  await remind(A, [r('old')]); await remind(A, [r('x'), r('y', soon + 6e5), r('late', 1)]); await remind(B, [r('z')])
+  for (const q of ['select * from planner_devices', 'select * from planner_reminders', 'select * from planner_push_key', 'select * from planner_due()', `select planner_gone('x')`, 'select planner_ring()']) for (const u of [A, '']) await assert.rejects(as(u, q), /permission denied/)
+  await assert.rejects(remind('', []), /permission denied/)
+  await db.exec('select planner_ring()'); eq((await db.query('select * from calls')).rows, [])
+  await db.exec(`update planner_reminders set at = at - interval '2 minutes'; select planner_ring()`); eq((await db.query('select * from calls')).rows.length, 1)
+  const due = async () => (await db.query<{ tag: string; endpoint: string }>('select * from planner_due()')).rows.map(d => [d.tag, d.endpoint.slice(-1)]).sort()
+  eq(await due(), [['x', 'a'], ['z', 'b']]); eq(await due(), [])
+  // A device handed to someone else stops ringing for the first person.
+  await device(B, url('a')); await remind(A, [r('x')]); await db.exec(`update planner_reminders set at = now()`); eq(await due(), [])
 })

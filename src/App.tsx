@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
-import { addCalendar, removeCalendar, signIn, signOut, useCloud } from './cloud.ts'
-import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, saved, say, shift, since, SNAP, steps, tasks, tickId, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
+import { addCalendar, removeCalendar, ringOff, ringOn, signIn, signOut, useCloud } from './cloud.ts'
+import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 import type { Items } from './sync.ts'
@@ -11,7 +11,7 @@ const TABS = [['Day', 'room'], ['Week', 'work'], ['Goals', 'run'], ['Habits', 'm
 const HOUR = { Day: 44, Week: 40, Goals: 44, Habits: 44, Study: 44 }
 type Tab = keyof typeof HOUR
 type Kind = 'task' | 'habit' | 'goal'
-type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string; goal?: string; session?: boolean; study?: boolean; repeat?: number[]; of?: string }
+type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string; goal?: string; session?: boolean; study?: boolean; repeat?: number[]; of?: string; remind?: number }
 type Drag = { t: Task; start: number; len: number; x: number; y: number; over: 'hours' | 'slot' | ''; date: string }
 
 type Meet = Meeting & { cal: string; group: string }
@@ -351,7 +351,7 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
     else if (v.kind === 'goal') { put('goal', { id, title, pos: v.pos ?? pos, group: v.group ?? 'me', date: v.date || undefined, done: v.done, study: v.study }); made(id) }
     else {
       const start = v.date ? minutes(from) : undefined, len = start === undefined ? undefined : Math.min(1440 - start, end !== undefined && end > start ? end - start : 60)
-      const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, done: v.done, goal: v.goal, session: v.goal ? v.session : undefined, of: v.of, repeat: v.date && !alone ? v.repeat : undefined }
+      const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, done: v.done, goal: v.goal, session: v.goal ? v.session : undefined, of: v.of, repeat: v.date && !alone ? v.repeat : undefined, remind: v.remind || undefined }
       save(...later ? fromHere(items, id, { ...t, id: crypto.randomUUID(), of: undefined }) : write(t))
     }
     close()
@@ -369,6 +369,7 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
         if (n !== undefined) setTo(field(Math.min(1439, n + (start !== undefined && end !== undefined && end > start ? end - start : 60)))); else if (!x.target.value) setTo('')
         setFrom(x.target.value)
       }} />{start !== undefined && <>to <input type="time" aria-label="To" value={to} onChange={x => setTo(x.target.value)} /><button type="button" className="clear" onClick={() => { setFrom(''); setTo('') }}>Clear</button></>}</div>}
+      {v.date && start !== undefined && <label className="f"><span>Remind</span><select value={v.remind ?? 0} onChange={x => up({ remind: +x.target.value })}>{REMIND.map(([n, t]) => <option key={n} value={n}>{t}</option>)}</select></label>}
       {v.date && !alone && <div className="f"><span>Repeat</span><div className="week7">{weekOf(today).map((d, i) => { const on = !!v.repeat?.includes(weekday(d)); return <button type="button" key={i} aria-pressed={on} aria-label={`Every ${say(d, { weekday: 'long' })}`} onClick={() => up({ repeat: on ? v.repeat!.filter(x => x !== i) : [...v.repeat ?? [], i].sort() })}>{LETTERS[i]}</button> })}</div></div>}
       {goals.length > 0 && <label className="f"><span>{goals.find(g => g.id === v.goal)?.study ? 'Subject' : 'Goal'}</span><select value={v.goal ?? ''} onChange={x => up({ goal: x.target.value || undefined, group: goals.find(g => g.id === x.target.value)?.group })}><option value="">None</option>{goals.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}</select></label>}
       {!v.goal && <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={g => up({ group: v.group === g ? undefined : g })} /></div>}
@@ -398,9 +399,19 @@ function Account({ close }: { close: () => void }) {
   return <Sheet close={close} label="Account">
     <div className="title"><b>{c.email || 'Not signed in'}</b></div>
     <p>{c.note || STATE[c.kind] || 'Use the same Google account as Headroom.'}</p>
+    {c.email && <Ring on={c.ring} />}
     {c.email && <Calendars />}
     <div className="acts">{c.email ? <button className="btn" onClick={signOut}>Sign out</button> : <button className="btn dk" onClick={signIn}>Sign in with Google</button>}<span className="gap" /><button className="btn" onClick={close}>Close</button></div>
   </Sheet>
+}
+
+function Ring({ on }: { on: boolean }) {
+  const [note, setNote] = useState(''), [busy, setBusy] = useState(false)
+  return <>
+    <div className="cal ring"><span className="name">Reminders on this device</span>
+      <button className="sw" role="switch" aria-checked={on} aria-label="Reminders on this device" disabled={busy} onClick={async () => { setBusy(true); setNote(on ? (await ringOff(), '') : await ringOn()); setBusy(false) }} /></div>
+    {note && <p role="alert">{note}</p>}
+  </>
 }
 
 const Pills = ({ value, set }: { value: string; set: (g: string) => void }) => <div className="pills">{GROUPS.map(([g, t]) => <button type="button" key={g} className={`pill ${g}`} aria-pressed={value === g} onClick={() => set(g)}>{t}</button>)}</div>
