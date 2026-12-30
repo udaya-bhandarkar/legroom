@@ -1,0 +1,34 @@
+# Decisions
+
+## What it must do
+
+- Plan days and weeks, bigger goals, habits, meals and study.
+- Show a day as a list beside the hours. Drag from the list to the hours to give something a time.
+- Show events from Google or Apple calendars.
+- Send reminders on the Mac and the phone.
+- Show bills and paydays from Headroom.
+- Carry unfinished things over to the next day.
+- Cost nothing.
+
+## Look
+
+Diary layout: two facing pages, a big date, tabs down the side. White pages and plain buttons. Soft colours show what kind of thing an entry is. Finished things fade. Red only means today and now. Little explanatory text.
+
+## Can each part be free? (checked 30 December 2026, from official pages; nothing built or tested yet)
+
+| Part | Free? | How |
+| --- | --- | --- |
+| Google calendar | Yes | Paste the calendar's "secret address in iCal format". Read only. A small server function has to fetch it, because Google's calendar file sends no header allowing other sites to read it. Work accounts may hide this address. |
+| Apple calendar | Yes, with a catch | A shared iCloud link only exists if the calendar is made public, so anyone holding the link can read it. The alternative is an app-specific password kept on the server. |
+| Reminders | Yes | Web push. On an iPhone the app must be added to the Home Screen (iOS 16.4 or later) and notifications allowed. No Apple developer membership needed. A job that runs each minute uses about 45,000 of the 500,000 free function calls a month. |
+| Headroom | Yes | Simplest if the planner uses Headroom's Supabase project: same sign-in, and it can read the user's own bills and settings. |
+| Storage and hosting | Yes | Supabase free plan and Vercel Hobby, as Headroom. Supabase allows two active free projects and pauses quiet ones after about a week, which is another reason to share one project. |
+
+Calendar links and passwords are secrets: keep them on the server, never in the page or this repo.
+
+## Still open
+
+- Name: Legroom, Forenoon, Weekling or another.
+- Whether to share Headroom's Supabase project. It adds new tables there and leaves Headroom's own alone.
+- Which calendars the user has.
+- Whether to keep the shopping list, and both Meals and Study.

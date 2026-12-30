@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Planner pages</title>
+<meta name="claude:search" content="Every page of a personal diary-style planner, drawn for Mac and phone with sample content: day, week, goals, habits, meals, study, item details, settings, sign in and first use. White pages with soft pastel colours that show what kind of thing each entry is.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#151516);--ink:light-dark(#19191b,#f2f2f3);--dim:light-dark(#66666c,#a9a9b0);--rule:light-dark(#e3e3e5,#323236)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1400px;margin:auto;padding:clamp(24px,3.4vw,46px) max(4vw,16px)}
+h1{font-size:clamp(32px,4vw,42px);line-height:1.08;letter-spacing:-.03em;margin:0 0 20px}
+h2{font-size:25px;letter-spacing:-.02em;line-height:1.2;margin:0}
+section{border-top:1px solid var(--rule)}
+p{margin:4px 0 0;max-width:66ch;color:var(--dim)}
+.key{display:flex;flex-wrap:wrap;gap:8px}
+.key span{padding:6px 13px;border-radius:7px;font-size:15px;font-weight:500}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:18px}nav a{color:inherit;line-height:32px}
+.pair{display:grid;grid-template-columns:minmax(0,1280fr) minmax(0,374fr);gap:clamp(14px,2vw,32px);align-items:start;margin-top:20px}
+@media(max-width:760px){.pair{grid-template-columns:1fr}.pair .ph{max-width:340px;margin:auto;width:100%}}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,374px));gap:clamp(14px,2vw,32px);margin-top:20px}
+.fit{position:relative;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--rule),0 18px 44px -20px #0005}
+.fit.ph{border-radius:clamp(20px,2.6vw,40px)}
+.scr{position:absolute;left:0;top:0;transform-origin:0 0}
+
+.scr{color-scheme:light;--i:#1d1d20;--g:#6c6c73;--l:#ebebed;--red:#ea3650;color:var(--i);background:#f4f4f3;font:15px/1.35 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden;letter-spacing:-.006em}
+.scr *{margin:0}
+.mac{width:1280px;height:800px}.phone{width:374px;height:800px;background:#fff}
+.work{--f:#d9e8fc;--t:#1c4a85}.me{--f:#fce5d6;--t:#84401d}.run{--f:#d3f5e2;--t:#14603d}.es{--f:#ebdfff;--t:#5a2ca3}.room{--f:#fff0b5;--t:#6a4f00}.meal{--f:#fcdff0;--t:#8b2968}.cash{--f:#d2f0f5;--t:#0e5866}
+.book{position:absolute;inset:26px 74px 26px 26px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e6e6e6,0 8px 28px #0000000d;overflow:hidden}
+.fold{position:absolute;top:0;bottom:0;width:64px;margin-left:-32px;background:linear-gradient(90deg,#0000,#00000008 46%,#00000016 50%,#00000008 54%,#0000)}
+.L,.R{position:absolute;top:0;bottom:0;padding:30px 40px}
+.L{left:0;width:548px}.R{left:548px;right:0;padding-left:44px}
+.tabs{position:absolute;right:20px;top:58px;width:48px;display:grid;gap:7px}
+.tabs span{writing-mode:vertical-rl;width:42px;padding:15px 0;display:grid;place-items:center;font-size:14px;font-weight:500;border-radius:0 9px 9px 0;background:var(--f,#e9e9e8);color:var(--t,#444)}
+.tabs .on{background:#fff;color:var(--i);font-weight:600;box-shadow:1px 0 0 #e6e6e6,0 1px 0 #e6e6e6,0 -1px 0 #e6e6e6;width:54px;margin-left:-6px}
+.who{position:absolute;right:23px;bottom:30px;width:36px;height:36px;border-radius:50%;background:#1d1d20;color:#fff;display:grid;place-items:center;font-size:14px;font-weight:600}
+.row{display:flex;align-items:center;gap:10px}.gap{flex:1}
+h3{font-size:22px;font-weight:600;letter-spacing:-.025em;line-height:1.2}
+.big{font-size:104px;line-height:.78;font-weight:600;letter-spacing:-.07em}
+.lab{font-size:14px;font-weight:600;margin:22px 0 5px;display:flex;align-items:center;gap:9px}
+.lab u{width:13px;height:13px;border-radius:50%;background:var(--f,#e4e4e6);box-shadow:inset 0 0 0 1.5px var(--t,#8d8d93);text-decoration:none}
+small{font-size:13px;color:var(--g)}
+.k{display:flex;align-items:center;gap:11px;min-height:36px;border-bottom:1px solid var(--l)}
+.k i,.cb{flex:none;width:18px;height:18px;border-radius:50%;border:1.6px solid var(--t,#8d8d93);position:relative}
+.k i.on,.cb.on{background:var(--t,#8d8d93)}
+.k i.on::after,.cb.on::after{content:"";position:absolute;left:4.6px;top:1.4px;width:4px;height:8px;border:solid #fff;border-width:0 1.8px 1.8px 0;transform:rotate(42deg)}
+.k .x{color:var(--g);text-decoration:line-through}
+.pill{font-size:13px;font-weight:500;background:var(--f);color:var(--t);border-radius:5px;padding:2px 8px;white-space:nowrap}
+.add{color:var(--g)}
+.wk{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:13px;color:var(--g)}
+.wk b{display:block;width:32px;height:30px;line-height:30px;margin:3px auto 0;font-size:16px;font-weight:600;color:var(--i);border-radius:8px}
+.wk .on b{background:var(--red);color:#fff}
+.hrs{position:relative;margin-top:16px}
+.hr{position:absolute;left:52px;right:0;border-top:1px solid var(--l)}
+.ht{position:absolute;left:0;font-size:13px;color:var(--g);line-height:14px;margin-top:-7px}
+.ev{position:absolute;left:58px;right:0;border-radius:6px;background:var(--f);color:var(--t);padding:6px 10px 0 15px;font-weight:500;overflow:hidden;line-height:18px}
+.ev::before{content:"";position:absolute;left:5px;top:5px;bottom:5px;width:3px;border-radius:3px;background:var(--t);opacity:.75}
+.ev small{color:inherit;position:absolute;right:10px;top:6px;display:flex;gap:5px;align-items:center}
+.ev.past,.past{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--f) 62%,#fff) 0 6px,color-mix(in srgb,var(--f) 28%,#fff) 6px 12px);text-decoration:line-through}
+.ev.past::before{opacity:.35}
+.now{position:absolute;left:52px;right:0;height:2px;margin-top:-1px;background:var(--red)}
+.now::before{content:"";position:absolute;left:0;top:-5px;height:12px;width:3px;border-radius:3px;background:var(--red)}
+.now span{position:absolute;left:-52px;top:-9px;font-size:13px;font-weight:600;color:var(--red);background:#fff;padding-right:4px}
+svg.b{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 13px;border-radius:8px;font-size:14px;font-weight:500;background:#f1f1f1;white-space:nowrap}
+.btn.dk{background:#1d1d20;color:#fff}
+.col{position:absolute;border-left:1px solid var(--l)}
+.col .ev{left:4px;right:4px;padding:4px 5px 0 13px;font-size:13px;line-height:16px;border-radius:5px}.col .ev::before{left:4px;top:4px;bottom:4px}
+.ad{position:relative;background:var(--f);color:var(--t);border-radius:5px;font-size:13px;line-height:22px;padding:0 6px 0 13px;font-weight:500;white-space:nowrap;overflow:hidden;margin:0 4px 4px}
+.ad::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:3px;border-radius:3px;background:var(--t);opacity:.75}
+.bar{height:8px;border-radius:8px;background:#efeff0;overflow:hidden}.bar b{display:block;height:100%;background:var(--t);border-radius:8px}
+.g{padding:16px 16px 17px;border-radius:12px;margin-bottom:12px;background:var(--f);color:var(--t)}
+.g .bar{background:#ffffffb8;margin-top:12px}.g.off{background:#fff;box-shadow:inset 0 0 0 1px var(--l)}.g.off .bar{background:#efeff0}
+.g small{color:inherit}
+.sq{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.sq i{aspect-ratio:1;border-radius:5px;background:#f1f1f2}.sq i.on{background:var(--f);box-shadow:inset 0 0 0 1.5px var(--t)}.sq i.f{background:none;box-shadow:inset 0 0 0 1px var(--l)}
+.sw{flex:none;width:38px;height:22px;border-radius:22px;background:#dcdcdf;position:relative}.sw::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 1px 2px #0003}
+.sw.on{background:#1d1d20}.sw.on::after{left:18px}
+.s{display:flex;align-items:center;gap:11px;min-height:46px;border-bottom:1px solid var(--l)}
+.s u{width:13px;height:13px;border-radius:50%;background:var(--f);box-shadow:inset 0 0 0 1.5px var(--t);flex:none}
+.pop{background:#fff;border-radius:13px;box-shadow:0 0 0 1px #0000000f,0 18px 50px #0003;padding:18px 20px}
+.stat{height:44px;padding:0 26px;display:flex;align-items:center;justify-content:space-between;font-weight:600}.stat i{width:23px;height:11px;border:1.5px solid;border-radius:3.5px;opacity:.8}
+.bot{position:absolute;left:0;right:0;bottom:0;height:78px;background:#f4f4f3;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:0 8px}
+.bot span{height:44px;display:grid;place-items:center;border-radius:0 0 9px 9px;font-size:13px;font-weight:500;background:var(--f,#e6e6e5);color:var(--t,#444)}.bot .on{background:#fff;color:var(--i);font-weight:600;box-shadow:0 1px 2px #0002}
+.body{position:absolute;inset:44px 0 78px;padding:6px 18px 0;overflow:hidden}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#f1f1f2;border-radius:9px;padding:3px;margin-top:12px}.seg span{text-align:center;line-height:30px;font-size:14px;font-weight:500;border-radius:7px;color:var(--g)}.seg .on{background:#fff;color:var(--i);box-shadow:0 1px 2px #0002}
+</style></head><body>
+<div class="wrap"><h1>Every page of the planner</h1>
+<div class="scr key" style="position:static;background:none" id="key"></div>
+<p style="margin-top:14px">Colour shows what kind of thing it is. Finished things fade. Red only means now. All content is made up.</p>
+<nav id="nav"></nav></div>
+<div id="all"></div>
+<script>{
+const $=i=>document.getElementById(i),bell='<svg class="b" viewBox="0 0 16 16"><path d="M4 11V7a4 4 0 0 1 8 0v4l1.3 1.5H2.7zM6.7 14.3h2.6"/></svg>';
+const D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],T=[['Day',''],['Week',''],['Goals','run'],['Habits','me'],['Meals','meal'],['Study','es']];
+$('key').innerHTML=[['work','Work'],['me','Personal'],['run','Run a 10k'],['room','Spare room'],['es','Spanish'],['meal','Meals'],['cash','Money, from Headroom']].map(([c,t])=>`<span class="${c}" style="background:var(--f);color:var(--t)">${t}</span>`).join('');
+const mac=(on,l,r,o='')=>`<div class="scr mac"><div class="book"><div class="fold" style="left:548px"></div><div class="L">${l}</div><div class="R">${r}</div></div><div class="tabs">${T.map(([t,c])=>`<span class="${t==on?'on':c}">${t}</span>`).join('')}</div><div class="who">U</div>${o}</div>`;
+const ph=(on,b,o='')=>`<div class="scr phone"><div class="stat"><span>9:41</span><i></i></div><div class="body">${b}</div><div class="bot">${T.map(([t,c])=>`<span class="${t==on?'on':c}">${t}</span>`).join('')}</div>${o}</div>`;
+const k=(t,o={})=>`<div class="k ${o.c||''}"><i class="${o.on?'on':''}"></i><span class="${o.on?'x':''}" style="color:${o.on?'':'var(--i)'}">${t}</span><span class="gap"></span>${o.n?`<small>${o.n}</small>`:''}${o.p?`<span class="pill">${o.p}</span>`:''}</div>`;
+const add=(t='Add')=>`<div class="k add"><span style="width:18px;text-align:center;font-size:19px;line-height:18px">+</span>${t}</div>`;
+const lab=(t,c='',r='')=>`<div class="lab ${c}">${c!=='-'?'<u></u>':''}<span style="color:var(--i)">${t}</span><span class="gap"></span>${r}</div>`;
+const wk=`<div class="wk">${D.map((d,i)=>`<div class="${i==2?'on':''}">${d}<b>${4+i}</b></div>`).join('')}</div>`;
+const hrs=(a,b,px,e,now)=>`<div class="hrs" style="height:${(b-a)*px+8}px">${Array.from({length:b-a+1},(_,i)=>`<span class="ht" style="top:${i*px}px;${Math.abs(a+i-now)<.4?'visibility:hidden':''}">${a+i}:00</span><div class="hr" style="top:${i*px}px"></div>`).join('')}${e.filter(x=>x[0]<b&&x[1]>a).map(([s,f,t,c,al,p])=>`<div class="ev ${c}${p?' past':''}" style="top:${(s-a)*px+1.5}px;height:${(f-s)*px-3}px">${t}${al?`<small>${bell}${al}</small>`:''}</div>`).join('')}${now?`<div class="now" style="top:${(now-a)*px}px"><span>9:41</span></div>`:''}</div>`;
+const ev=[[8,8.75,'Stretch and walk','me','',1],[10,11,'Team catch-up','work'],[11.5,12.5,'Send invoice to Harlow Studio','work','11:30'],[14.5,15.5,'Dentist','me','14:00'],[17,18,'Spanish, unit 4','es','17:00'],[18,19,'Run, 3 km','run'],[19,20,'Salmon, rice and greens','meal'],[20,21,'Call with Sam','me']];
+const head=(s=104)=>`<div class="row" style="gap:${s<90?10:16}px;align-items:flex-end"><div class="big" style="font-size:${s}px">6</div><div><h3 ${s<90?'style="font-size:20px"':''}>Wednesday</h3><div style="color:var(--g)">January 2027</div></div><span class="gap"></span>${s<90?'<span class="btn" style="width:40px;height:40px;padding:0;border-radius:50%;font-weight:600">U</span><span class="btn dk" style="width:40px;height:40px;padding:0;border-radius:50%;font-size:22px">+</span>':'<span class="btn dk">Add</span>'}</div>`;
+const todo=k('Book train to Leeds',{on:1})+k('Reply to Marta about the flat')+k('Order paint samples',{c:'room',p:'Spare room'});
+const old=k('Renew car insurance',{n:'from Monday'})+k("Buy Dad's birthday card",{n:'from Tuesday'});
+const habT=k('Stretch',{c:'me',on:1})+k('Read 20 minutes',{c:'me'})+k('Bed by 11',{c:'me'});
+const bill=`<div class="row" style="margin-top:4px"><span class="pill cash">Broadband £32</span><small>due tomorrow</small></div>`;
+const dayL=`<div style="padding-top:12px">${head()}</div><div style="height:12px"></div>${lab('To do')}${todo}${add()}${lab('Carried over')}${old}${lab('Habits','me')}${habT}${lab('Money','cash')}${bill}`;
+const dayR=wk+hrs(8,22,44,ev,9.7);
+
+/* week */
+const W=[[[9,10,'Planning','work','',1],[18,19,'Run, 3 km','run','',1]],[[13,14,'Lunch, Priya','me','',1],[17,18,'Spanish','es','',1]],ev.map(e=>[e[0],e[1],e[2].replace(' to Harlow Studio','').replace(', unit 4','').replace('Stretch and walk','Walk').replace('Call with Sam','Call Sam'),e[3],'',e[5]]).filter(e=>e[3]!='meal'),[[9.5,11,'Harlow review','work'],[19.5,21,'Cinema','me']],[[10,11,'Team catch-up','work'],[17,18,'Spanish','es']],[[10,12.5,'Clear out spare room','room']],[[10,11.5,'Run, 5 km','run'],[16,17,'Plan next week','me']]];
+const meals=['Lentil soup','Chicken traybake','Salmon and rice','Pasta','Pizza out','Curry','Roast'],bills={3:'Broadband £32',4:'Council tax £148'},cw=148,cx=i=>74+i*cw+(i>2?40:0);
+const px=40,top0=182;
+const week=`<div class="scr mac"><div class="book"><div class="fold" style="left:538px"></div><div class="row" style="position:absolute;left:30px;right:30px;top:20px;gap:8px"><h3>4 to 10 January</h3><span style="width:8px"></span><span class="btn">‹</span><span class="btn">Today</span><span class="btn">›</span><span class="gap"></span><span class="btn dk">Add</span></div>
+${D.map((d,i)=>`<div style="position:absolute;top:72px;left:${cx(i)}px;width:${cw}px"><div class="row" style="justify-content:center;gap:6px;height:30px;color:var(--g);font-size:14px">${d}<b style="font-size:16px;font-weight:600;color:${i==2?'#fff':'var(--i)'};${i==2?'background:var(--red);border-radius:8px;padding:3px 9px':''}">${4+i}</b></div><div style="padding-top:8px"><div class="ad meal${i<2?' past':''}">${meals[i]}</div>${bills[i]?`<div class="ad cash">${bills[i]}</div>`:''}</div></div>`).join('')}
+<span class="ht" style="left:22px;top:122px">All day</span>
+${Array.from({length:14},(_,i)=>`<span class="ht" style="left:22px;top:${top0+i*px}px;${i==2?'visibility:hidden':''}">${8+i}:00</span><div style="position:absolute;top:${top0+i*px}px;left:74px;width:${3*cw}px;border-top:1px solid var(--l)"></div><div style="position:absolute;top:${top0+i*px}px;left:${cx(3)}px;width:${4*cw}px;border-top:1px solid var(--l)"></div>`).join('')}
+${W.map((l,i)=>`<div class="col" style="left:${cx(i)}px;width:${cw}px;top:${top0}px;bottom:0">${l.map(([s,f,t,c,,p])=>`<div class="ev ${c}${p?' past':''}" style="top:${(s-8)*px+1.5}px;height:${(f-s)*px-3}px">${t}</div>`).join('')}</div>`).join('')}
+<span style="position:absolute;left:22px;top:${top0+1.7*px-9}px;font-size:13px;font-weight:600;color:var(--red)">9:41</span><div style="position:absolute;top:${top0+1.7*px}px;left:${cx(2)}px;width:${cw}px;height:2px;margin-top:-1px;background:var(--red)"></div>
+</div><div class="tabs">${T.map(([t,c])=>`<span class="${t=='Week'?'on':c}">${t}</span>`).join('')}</div><div class="who">U</div></div>`;
+const phT=(t,b='<span class="btn dk" style="width:36px;height:36px;padding:0;border-radius:50%;font-size:21px">+</span>')=>`<div class="row" style="height:44px"><h3 style="font-size:24px">${t}</h3><span class="gap"></span>${b}</div>`;
+const weekP=phT('4 to 10 January')+D.map((d,i)=>`<div style="display:grid;grid-template-columns:42px 1fr;gap:8px;padding:9px 0;border-bottom:1px solid var(--l)"><div style="font-size:13px;color:${i==2?'var(--red)':'var(--g)'};font-weight:500">${d}<div style="font-size:19px;font-weight:600;color:${i==2?'var(--red)':'var(--i)'};line-height:1.1">${4+i}</div></div><div style="display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start">${[...W[i].filter(e=>e[2]!='Walk').map(e=>[e[2],e[3],e[5]]),...(bills[i]?[[bills[i],'cash']]:[]),[meals[i],'meal',i<2]].map(([t,c,p])=>`<span class="pill ${c}${p?' past':''}" style="line-height:20px">${t}</span>`).join('')}</div></div>`).join('');
+
+/* goals */
+const goal=(c,n,s,p,sel)=>`<div class="g ${c}${sel?'':' off'}"><div class="row"><b style="font-size:17px;font-weight:600">${n}</b><span class="gap"></span><small>${s}</small></div><div class="bar"><b style="width:${p}%"></b></div></div>`;
+const goals=goal('run','Run a 10k','20 March',20,1)+goal('es','Pass Spanish B1','18 March',50)+goal('room','Redo the spare room','20 February',0);
+const step=(t,n,on,c='run')=>k(t,{n,on,c});
+const steps=step('Run 3 km','4 Jan',1)+step('Run 5 km','10 Jan')+step('Run 7 km','13 Feb')+step('Run 9 km','6 Mar')+step('10k race','20 Mar')+add('Add a step');
+const wkRun=`<div class="wk" style="margin-top:8px">${D.map((d,i)=>`<div>${d}<div style="margin:6px 3px 0;height:34px;line-height:34px;border-radius:7px;font-size:13px;font-weight:500;${[0,2,6].includes(i)?`background:var(--f);color:var(--t)`:'background:#f7f7f7'}" class="run${i==0?' past':''}">${{0:'3 km',2:'3 km',6:'5 km'}[i]||''}</div></div>`).join('')}</div>`;
+const pg=(t,b='')=>`<div class="row" style="height:36px;margin-bottom:20px"><h3 style="font-size:28px">${t}</h3><span class="gap"></span>${b}</div>`;
+const addB=t=>`<span class="btn dk">${t}</span>`;
+
+/* habits: 5 weeks to Sun 10 Jan, today is index 30 */
+const H=[['Stretch','6 of 7','1111011111110111110111101111111'],['Read 20 minutes','4 of 7','1010111011011010011011011101100'],['Bed by 11','3 of 7','0110010100110010110001010101010']];
+const cnt=s=>[...s].slice(-7).filter(x=>x=='1').length;
+const hab=(h)=>`<div class="me"><div class="row" style="margin-bottom:9px"><b style="font-weight:600">${h[0]}</b></div><div class="sq">${Array.from({length:35},(_,i)=>`<i class="${i>30?'f':h[2][i]=='1'?'on':''}"></i>`).join('')}</div></div>`;
+const habL=pg('Habits',addB('New habit'))+lab('Today','me')+habT+`<div class="lab">Last 7 days</div>`+H.map(h=>`<div class="me" style="padding:9px 0"><div class="row" style="font-size:15px">${h[0]}<span class="gap"></span><small>${cnt(h[2])} of 7</small></div><div class="bar" style="margin-top:7px"><b style="width:${cnt(h[2])/7*100}%;opacity:.8"></b></div></div>`).join('');
+const habR=`<div class="row" style="height:36px;margin-bottom:22px"><h3>7 December to 10 January</h3></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:28px 36px">${H.map(hab).join('')}</div>`;
+
+/* meals */
+const mr=(i,cls='')=>`<div class="row" style="min-height:${cls||60}px;border-bottom:1px solid var(--l);gap:14px"><span style="width:52px;color:${i==2?'var(--red)':'var(--g)'};font-size:14px;font-weight:500">${D[i]} ${4+i}</span><span class="meal${i<2?' past':''}" style="flex:1;background-color:var(--f);color:var(--t);border-radius:7px;padding:10px 14px;font-weight:500">${meals[i]}</span></div>`;
+const shop=(c=['Salmon, 2 fillets','Spring greens','Rice'],d=['Pasta','Tinned tomatoes','Parmesan'],e=['Chickpeas','Coconut milk','Chicken, 1 whole','Potatoes'])=>lab('For today','meal')+k(c[0],{c:'meal',on:1})+c.slice(1).map(x=>k(x,{c:'meal'})).join('')+lab('For Thursday','meal')+d.map(x=>k(x,{c:'meal'})).join('')+lab('For the weekend','meal')+e.map(x=>k(x,{c:'meal'})).join('')+add();
+
+/* study */
+const units=k('Unit 1, Introductions',{c:'es',on:1})+k('Unit 2, Travel',{c:'es',on:1})+k('Unit 3, Food and home',{c:'es',on:1})+k('Unit 4, Work',{c:'es',n:'by Friday'})+k('Unit 5, Health',{c:'es',n:'22 Jan'})+k('Unit 6, News',{c:'es',n:'5 Feb'})+k('Mock test',{c:'es',n:'26 Feb'})+k('Exam',{c:'es',n:'18 Mar'})+add('Add a topic');
+const sess=`<div class="es">${[['Tue 5','17:00 to 18:00',1],['Wed 6','17:00 to 18:00'],['Fri 8','17:00 to 18:00']].map(([d,t,p])=>`<div class="row" style="min-height:52px;border-bottom:1px solid var(--l)"><span style="width:58px;color:${d=='Wed 6'?'var(--red)':'var(--g)'};font-size:14px;font-weight:500">${d}</span><span class="${p?'past':''}" style="flex:1;background-color:var(--f);color:var(--t);border-radius:7px;padding:8px 13px;font-weight:500">${t}</span></div>`).join('')}</div>`;
+const exam=`<div class="es" style="background:var(--f);color:var(--t);border-radius:12px;padding:20px 22px;display:flex;align-items:flex-end;gap:14px"><span style="font-size:60px;font-weight:600;letter-spacing:-.05em;line-height:.85">71</span><span style="font-weight:500">days to the exam<br>Thursday 18 March</span></div>`;
+
+/* item */
+const f=(a,b)=>`<div class="row" style="min-height:40px;border-top:1px solid var(--l)"><span style="width:84px;color:var(--g);font-size:14px">${a}</span>${b}</div>`;
+const item=`<div class="row"><span class="cb es"></span><b style="font-size:18px;font-weight:600;letter-spacing:-.015em">Spanish, unit 4</b></div><div style="height:12px"></div>${f('When','Wed 6 Jan, 17:00 to 18:00')}${f('Remind me','At the start')}${f('Repeat','Tue, Wed and Fri')}${f('Belongs to','<span class="pill es">Spanish</span>')}${f('Notes','<span style="color:var(--g)">Add a note</span>')}<div class="row" style="border-top:1px solid var(--l);padding-top:14px"><span class="btn" style="color:#b3202f">Delete</span><span class="gap"></span><span class="btn dk">Save</span></div>`;
+
+/* settings */
+const sw=(t,on,c,n='')=>`<div class="s ${c||''}">${c?'<u></u>':''}<span>${t}</span>${n?`<small>${n}</small>`:''}<span class="gap"></span><span class="sw${on?' on':''}"></span></div>`;
+const sv=(t,v)=>`<div class="s"><span>${t}</span><span class="gap"></span><span style="color:var(--g)">${v}</span></div>`;
+const setA=lab('Calendars','-')+sw('Work',1,'work','Google')+sw('Personal',1,'me','Apple')+sw('Bank holidays',0,'room','Apple')+add('Add a calendar')+lab('Headroom','-')+sw('Show bills and paydays',1,'cash');
+const setB=lab('Reminders','-')+sw('On this Mac',1)+sw('On my phone',1)+lab('Days','-')+sv('Hours shown','8:00 to 22:00')+sv('Week starts on','Monday')+sw('Carry over unfinished things',1);
+const acct=lab('Account','-')+sv('Signed in as','you@example.com')+`<div class="row" style="padding-top:14px"><span class="btn">Save a copy</span><span class="btn">Sign out</span></div>`;
+
+/* sign in, first use */
+const sign=w=>`<div style="width:${w}px"><h3 style="font-size:30px;margin-bottom:22px">Planner</h3><div style="font-size:14px;color:var(--g);margin-bottom:6px">Email</div><div style="height:44px;border-radius:9px;box-shadow:inset 0 0 0 1px #d5d5d8;padding:0 13px;line-height:44px">you@example.com</div><span class="btn dk" style="width:100%;height:44px;margin-top:12px;font-size:15px">Email me a link</span></div>`;
+const strips=`<div style="position:absolute;right:0;top:0;bottom:0;width:560px;padding:60px 0 0 60px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;align-items:start">${[['work',70,150],['me',190,90],['run',20,120],['es',140,200],['meal',26,90],['room',18,160],['cash',60,70],['me',16,110],['es',22,120],['work',10,190],['meal',30,130],['run',14,150]].map(([c,m,h])=>`<div class="${c}" style="background:var(--f);height:${h}px;margin-top:${m}px;border-radius:9px;position:relative"><span style="position:absolute;left:8px;top:8px;bottom:8px;width:4px;border-radius:4px;background:var(--t);opacity:.7"></span></div>`).join('')}</div>`;
+const conn=`<div class="lab">Bring in</div>${[['work','Google calendar'],['me','Apple calendar'],['cash','Headroom']].map(([c,t])=>`<div class="s ${c}"><u></u>${t}<span class="gap"></span><span class="btn">Connect</span></div>`).join('')}`;
+const emptyL=`<div style="padding-top:12px">${head()}</div><div style="height:12px"></div>${lab('To do')}${add('Add your first thing')}${conn}`;
+
+const P=[
+['day','Day',mac('Day',dayL,dayR),ph('Day',head(66)+`<div style="height:14px"></div>`+wk+`<div class="seg"><span class="on">List</span><span>Hours</span></div>`+lab('To do')+todo+lab('Carried over')+old+lab('Habits','me')+habT+lab('Money','cash')+bill)],
+['item','Opening something',mac('Day',dayL,dayR,`<div class="pop" style="position:absolute;left:200px;top:372px;width:372px">${item}</div>`),`<div class="scr phone" style="background:#fff"><div class="stat"><span>9:41</span><i></i></div><div class="body">${head(66)}<div style="height:14px"></div>${wk}<div class="seg"><span>List</span><span class="on">Hours</span></div>${hrs(8,16,46,ev.map(e=>[e[0],e[1],e[2].replace(' to Harlow Studio',''),...e.slice(3)]),9.7)}</div><div style="position:absolute;inset:0;background:#1d1d2059"></div><div class="pop" style="position:absolute;left:0;right:0;bottom:0;border-radius:20px 20px 0 0;padding:24px 20px 34px">${item}</div></div>`],
+['week','Week',week,ph('Week',weekP)],
+['goals','Goals',mac('Goals',pg('Goals',addB('New goal'))+goals,`<div class="row" style="height:36px"><h3>Run a 10k</h3></div>${lab('Steps','run')}${steps}${lab('This week','run')}${wkRun}`),ph('Goals',phT('Goals')+`<div style="height:8px"></div>`+goals+lab('Run a 10k','run')+steps+lab('This week','run')+wkRun)],
+['habits','Habits',mac('Habits',habL,habR),ph('Habits',phT('Habits')+lab('Today','me')+habT+`<div style="height:20px"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px 22px">${H.map(hab).join('')}</div>`)],
+['meals','Meals',mac('Meals',pg('Dinners')+D.map((_,i)=>mr(i)).join(''),`<div class="row" style="height:36px"><h3>Shopping</h3></div>`+shop()),ph('Meals',phT('Meals')+`<div class="seg" style="margin:4px 0 8px"><span class="on">Dinners</span><span>Shopping</span></div>`+D.map((_,i)=>mr(i,58)).join(''))],
+['study','Study',mac('Study',pg('Spanish B1',addB('New subject'))+units,exam+lab('This week','es')+sess),ph('Study',phT('Spanish B1')+`<div style="height:8px"></div>`+exam+lab('Topics','es')+units)],
+['settings','Settings',mac('',pg('Settings')+setA,`<div style="height:40px"></div>`+setB+acct),ph('',phT('Settings','')+setA+lab('Reminders','-')+sw('On this Mac',1)+sw('On my phone',1)+lab('Days','-')+sv('Hours shown','8:00 to 22:00'))],
+['start','First day',mac('Day',emptyL,wk+hrs(8,22,44,[],9.7)),ph('Day',head(66)+`<div style="height:14px"></div>`+wk+`<div class="seg"><span class="on">List</span><span>Hours</span></div>`+lab('To do')+add('Add your first thing')+conn)],
+['signin','Signing in',`<div class="scr mac" style="background:#fff"><div style="position:absolute;left:170px;top:270px">${sign(330)}</div>${strips}</div>`,`<div class="scr phone"><div class="stat"><span>9:41</span><i></i></div><div style="position:absolute;left:24px;top:270px">${sign(326)}</div></div>`]];
+$('nav').innerHTML=P.map(([i,t])=>`<a href="#${i}">${t}</a>`).join('');
+$('all').innerHTML=P.map(([i,t,m,p])=>`<section id="${i}"><div class="wrap"><h2>${t}</h2><div class="pair"><div class="fit" id="${i}-m">${m}</div><div class="fit ph" id="${i}-p">${p}</div></div></div></section>`).join('');
+const fit=()=>document.querySelectorAll('.fit').forEach(f=>{const s=f.firstElementChild,w=s.classList.contains('phone')?374:1280,z=f.clientWidth/w;s.style.transform=`scale(${z})`;f.style.height=800*z+'px'});
+const ro=new ResizeObserver(fit);ro.observe(document.body);fit();
+}</script></body></html>
