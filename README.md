@@ -7,7 +7,9 @@ A personal diary-style planner. For one person, Mac first, phone too, at no cost
 
 ## Built so far
 
-The Day page: to-dos, habits, carrying over, hours with dragging, Headroom's bills, and Google calendars (read only). The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
+The Day page: to-dos, habits, carrying over, hours with dragging, Headroom's bills, and Google calendars (read only).
+
+The Week page: the same things across seven days. Drag anything of your own to another day or time, or to the all-day row. Click a day to open it. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
 ## Run it
 

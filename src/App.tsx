@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent as Press, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
 import { addCalendar, removeCalendar, signIn, signOut, useCloud } from './cloud.ts'
 import { cals, clock, columns, dayOf, field, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, say, shift, since, SNAP, tasks, tickId, weekOf, type Habit, type Task, type Timed } from './model.ts'
@@ -6,10 +6,13 @@ import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 
 const TABS = [['Day', ''], ['Week', ''], ['Goals', 'run'], ['Habits', 'me'], ['Meals', 'meal'], ['Study', 'es']]
-const PX = 44
+const BUILT = ['Day', 'Week']
+/** Height of an hour on each page. */
+const HOUR = { Day: 44, Week: 40 }
+type Tab = keyof typeof HOUR
 type Kind = 'task' | 'habit'
 type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string }
-type Drag = { t: Task; start: number; len: number; x: number; y: number; over: 'hours' | 'list' | '' }
+type Drag = { t: Task; start: number; len: number; x: number; y: number; over: 'hours' | 'slot' | ''; date: string }
 
 type Meet = Meeting & { cal: string; group: string }
 
@@ -34,16 +37,22 @@ export function App() {
   const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false), [meet, setMeet] = useState<Meet | null>(null)
   const [undo, setUndo] = useState<{ text: string; back: () => void } | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
-  const hours = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
+  const [tab, setTab] = useState<Tab>(location.hash === '#week' ? 'Week' : 'Day'), PX = HOUR[tab]
 
   const date = picked || today, go = (d: string) => setPicked(d === today ? '' : d)
-  const all = tasks(items), { todo, timed, carried } = dayOf(all, date, today), hs = habits(items)
-  const meets: Meet[] = cals(items).filter(c => c.on).flatMap(c => (cloud.calendars[c.id]?.on(date) ?? []).map(e => ({ ...e, cal: c.name, group: c.group })))
-  const booked = meets.filter((m): m is Meet & { start: number; len: number } => m.start !== undefined), allDay = meets.filter(m => m.start === undefined)
-  const [lo, hi] = range([...timed, ...booked]), money = due(cloud.money, date, shift(date, 2))
+  const all = tasks(items), hs = habits(items), shownCals = cals(items).filter(c => c.on)
+  const plan = (d: string) => {
+    const meets: Meet[] = shownCals.flatMap(c => (cloud.calendars[c.id]?.on(d) ?? []).map(e => ({ ...e, cal: c.name, group: c.group })))
+    return { d, ...dayOf(all, d, today), booked: meets.filter((m): m is Meet & { start: number; len: number } => m.start !== undefined), allDay: meets.filter(m => m.start === undefined) }
+  }
+  type Plan = ReturnType<typeof plan>
+  const day = plan(date), { todo, carried } = day, days = tab === 'Week' ? weekOf(date).map(plan) : [day]
+  const [lo, hi] = range(days.flatMap(p => [...p.timed, ...p.booked]))
+  const money = tab === 'Week' ? due(cloud.money, days[0].d, days[6].d) : due(cloud.money, date, shift(date, 2))
+  const show = (t: Tab, d = date) => { setTab(t); go(d); history.replaceState(null, '', t === 'Day' ? location.pathname : '#week') }
 
   useEffect(() => { if (undo) { const t = setTimeout(() => setUndo(null), 6000); return () => clearTimeout(t) } }, [undo])
-  useEffect(() => { document.title = date === today ? 'Legroom' : `${say(date, { weekday: 'short', day: 'numeric', month: 'short' })} – Legroom` }, [date, today])
+  useEffect(() => { document.title = date === today || tab === 'Week' ? 'Legroom' : `${say(date, { weekday: 'short', day: 'numeric', month: 'short' })} – Legroom` }, [date, today, tab])
 
   const add = (kind: Kind, title: string) => {
     const pos = Math.max(0, ...(kind === 'task' ? all : hs).map(x => x.pos)) + 1, id = crypto.randomUUID()
@@ -51,20 +60,26 @@ export function App() {
   }
   const edit = (t: Task) => setEditing({ kind: 'task', ...t })
 
-  /** Drags something onto the hours, along them, back to the list, or by its bottom edge. Touch keeps its scrolling. */
+  /** Drags something onto the hours of a day, along them, out to a day's list, or by its bottom edge. Touch keeps its scrolling. */
   function press(e: Press, t: Task, size = false) {
-    if (e.pointerType === 'touch' || e.button || !hours.current?.offsetParent) return
+    const cols = [...document.querySelectorAll<HTMLElement>('[data-hours]')], from = e.currentTarget as HTMLElement
+    if (e.pointerType === 'touch' || e.button || !cols[0]?.offsetParent) return
     e.stopPropagation()
-    const x0 = e.clientX, y0 = e.clientY, len = t.len ?? 60
-    const at = (y: number) => lo * 60 + (y - hours.current!.getBoundingClientRect().top) / PX * 60
-    const grab = isTimed(t) && t.date === date ? at(y0) - t.start : 0
-    const within = (el: HTMLElement | null, x: number, y: number) => { const r = el?.getBoundingClientRect(); return !!r && x > r.left && x < r.right && y > r.top - 12 && y < r.bottom + 12 }
+    const x0 = e.clientX, y0 = e.clientY, len = t.len ?? 60, home = from.closest('[data-slot]')
+    const at = (y: number) => lo * 60 + (y - cols[0].getBoundingClientRect().top) / PX * 60
+    const grab = isTimed(t) && from.closest('[data-hours]') ? at(y0) - t.start : 0
+    const under = (els: Iterable<HTMLElement>, x: number, y: number) => [...els].find(el => { const r = el.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top - 12 && y < r.bottom + 12 })
     let d: Drag | null = null
     const move = (v: PointerEvent) => {
-      if (!d && Math.hypot(v.clientX - x0, v.clientY - y0) < 5) return
-      const m = at(v.clientY)
-      d = size && isTimed(t) ? { t, start: t.start, len: Math.max(SNAP, Math.min(1440, Math.round(m / SNAP) * SNAP) - t.start), x: v.clientX, y: v.clientY, over: 'hours' }
-        : { t, start: place(m - grab, len), len, x: v.clientX, y: v.clientY, over: within(hours.current, v.clientX, v.clientY) ? 'hours' : within(list.current, v.clientX, v.clientY) ? 'list' : '' }
+      const { clientX: x, clientY: y } = v
+      if (!d && Math.hypot(x - x0, y - y0) < 5) return
+      const m = at(y)
+      if (size && isTimed(t)) d = { t, start: t.start, len: Math.max(SNAP, Math.min(1440, Math.round(m / SNAP) * SNAP) - t.start), x, y, over: 'hours', date: t.date }
+      else {
+        // The all-day row and lists sit above anything scrolled beneath them.
+        const slot = under(document.querySelectorAll<HTMLElement>('[data-slot]'), x, y), col = slot ? undefined : under(cols, x, y)
+        d = { t, start: place(m - grab, len), len, x, y, over: col ? 'hours' : slot && slot !== home ? 'slot' : '', date: col?.dataset.hours ?? slot?.dataset.slot ?? '' }
+      }
       setDrag(d)
     }
     const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', end); removeEventListener('keydown', key); setDrag(null) }
@@ -76,22 +91,74 @@ export function App() {
       const eat = (c: Event) => { c.stopPropagation(); c.preventDefault() }
       const stop = () => removeEventListener('click', eat, { capture: true })
       addEventListener('click', eat, { capture: true, once: true }); setTimeout(stop); addEventListener('pointerdown', stop, { capture: true, once: true })
-      if (d.over === 'hours') put('task', { ...t, date, start: d.start, len: d.len })
-      else if (d.over === 'list' && isTimed(t) && t.date === date) put('task', { ...t, start: undefined, len: undefined })
+      if (d.over === 'hours') put('task', { ...t, date: d.date, start: d.start, len: d.len })
+      else if (d.over === 'slot') put('task', { ...t, date: d.date, start: undefined, len: undefined })
     }
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', end); addEventListener('keydown', key)
   }
 
   const row = (t: Task, side?: ReactNode) => <Row key={t.id} title={t.title} on={!!t.done} group={t.group} side={side} onTick={() => tick(t, today)} onOpen={() => edit(t)} onPress={e => press(e, t)} />
-  const shown = drag?.over === 'hours' ? [...timed.filter(t => t.id !== drag.t.id), { ...drag.t, start: drag.start, len: drag.len } as Timed].sort((a, b) => a.start - b.start || b.len - a.len) : timed
-  const nowTop = date === today && minute >= lo * 60 && minute <= hi * 60 ? (minute / 60 - lo) * PX : null
+  const nowTop = minute >= lo * 60 && minute <= hi * 60 ? (minute / 60 - lo) * PX : null
+  const isPast = (d: string, end = 1440) => d < today || d === today && end <= minute
+  /** Everything with a time on one day. `edge` and `right` are the space kept clear at each side. */
+  const blocks = ({ d, timed, booked }: Plan, edge: number, right = 0) => {
+    const held = drag?.over === 'hours' ? drag : null, mine = held ? timed.filter(t => t.id !== held.t.id) : timed
+    const list = [...mine, ...(held?.date === d ? [{ ...held.t, start: held.start, len: held.len } as Timed] : []), ...booked].sort((a, b) => a.start - b.start || b.len - a.len)
+    return columns(list).map(({ t, col, of }) => {
+      const room = `(100% - ${edge + right}px)`, spot = { top: (t.start / 60 - lo) * PX + 1.5, height: Math.max(16, t.len / 60 * PX - 3), left: `calc(${edge}px + ${room} * ${col / of})`, width: `calc(${room} / ${of} - ${col + 1 < of ? 3 : 0}px)` }
+      const small = t.len < 30 ? 'short' : '', times = `${clock(t.start)} to ${clock(t.start + t.len)}`
+      if ('cal' in t) return <div key={t.id} style={spot} className={`ev ${t.group} ${isPast(d, t.start + t.len) ? 'past' : ''} ${small}`}><button className="name" title={t.title} aria-label={`${t.title}, ${times}`} onClick={() => setMeet(t)}>{t.title}</button></div>
+      const moving = held?.t.id === t.id
+      return <div key={t.id} className={`ev ${t.group ?? 'none'} ${t.done || isPast(d, t.start + t.len) ? 'past' : ''} ${t.done ? 'done' : ''} ${small} ${moving ? 'held' : ''}`} style={spot} onPointerDown={e => press(e, t)}>
+        <button className="name" title={t.title} onClick={() => edit(t)} aria-label={`${t.title}, ${times}`}>{t.title}{moving && <em>{clock(t.start)}–{clock(t.start + t.len)}</em>}</button>
+        <Tick title={t.title} on={!!t.done} onTick={() => tick(t, today)} />
+        <span className="grip" onPointerDown={e => press(e, t, true)} />
+      </div>
+    })
+  }
+  /** A click on empty hours starts something there, on the half hour. */
+  const start = (d: string) => (e: Click) => { if (e.target === e.currentTarget) newTask(d, place(lo * 60 + Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / PX * 2) * 30, 60)) }
+  const hourMarks = Array.from({ length: hi - lo + 1 }, (_, i) => ({ top: i * PX, text: nowTop !== null && days.some(p => p.d === today) && Math.abs(i * PX - nowTop) <= 14 ? '' : `${lo + i}:00` }))
   const initial = cloud.email[0]?.toUpperCase()
   const who = <button className="who" aria-label="Account" onClick={() => setAccount(true)}>{initial ?? <svg viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.6" /><path d="M3 13.5a5 5 0 0 1 10 0" /></svg>}</button>
-  const newTask = (start?: number) => setEditing({ kind: 'task', title: '', date, start, len: start === undefined ? undefined : 60 })
+  const newTask = (d = date, start?: number) => setEditing({ kind: 'task', title: '', date: d, start, len: start === undefined ? undefined : 60 })
+
+  const name = (d: string, month: 'long' | 'short') => say(d, { day: 'numeric', month })
+  const span = (month: 'long' | 'short') => { const [a, b] = [days[0].d, days[days.length - 1].d]; return `${a.slice(0, 7) === b.slice(0, 7) ? +a.slice(8) : name(a, month)} to ${name(b, month)}` }
+  const pick = (d: string) => <button className={d === today ? 'today' : ''} aria-label={say(d, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => show('Day', d)}>{say(d, { weekday: 'short' })}<b>{+d.slice(8)}</b></button>
+  const bills = (d: string) => money.filter(m => m.date === d)
+
+  const weekPage = () => <main className="book week">
+    <header>
+      <h1><span className="wide">{span('long')}</span><span className="slim">{span('short')}</span></h1>
+      <button className="btn" aria-label="Previous week" onClick={() => go(shift(date, -7))}>‹</button><button className="btn" disabled={days.some(p => p.d === today)} onClick={() => go(today)}>Today</button><button className="btn" aria-label="Next week" onClick={() => go(shift(date, 7))}>›</button>
+      <span className="gap" />{who}
+      <button className="btn dk new" aria-label="Add" onClick={() => newTask()}><span>Add</span></button>
+    </header>
+    <div className="cols heads"><span />{days.map(p => <div key={p.d}>{pick(p.d)}</div>)}</div>
+    <div className="cols tops"><span>All day</span>{days.map(p => <div key={p.d} data-slot={p.d}>
+      {p.allDay.map(m => <button key={m.id} title={m.title} className={`ad ${m.group} ${isPast(p.d) ? 'past' : ''}`} onClick={() => setMeet(m)}>{m.title}</button>)}
+      {bills(p.d).map(m => <div key={m.id} title={`${m.name} ${m.amount}`} className={`ad cash ${isPast(p.d) ? 'past' : ''}`}>{m.name} {m.amount}</div>)}
+      {p.todo.map(t => <button key={t.id} title={t.title} className={`ad ${t.group ?? 'none'} ${t.done ? 'past done' : ''}`} onPointerDown={e => press(e, t)} onClick={() => edit(t)}>{t.title}</button>)}
+    </div>)}</div>
+    <div className="scroll"><div className="cols grid" style={{ height: (hi - lo) * PX }}>
+      <div className="marks">{hourMarks.map(m => <span key={m.top} style={{ top: m.top }}>{m.text}</span>)}{nowTop !== null && days.some(p => p.d === today) && <b style={{ top: nowTop }}>{clock(minute)}</b>}</div>
+      {days.map(p => <div key={p.d} data-hours={p.d} onClick={start(p.d)}>{blocks(p, 4, 4)}{p.d === today && nowTop !== null && <div className="line" style={{ top: nowTop }} />}</div>)}
+    </div></div>
+    <div className="rows">{days.map(p => <div key={p.d}>{pick(p.d)}<div>
+      {[...p.timed, ...p.booked].sort((a, b) => a.start - b.start).map(t => 'cal' in t
+        ? <button key={t.id} className={`pill ${t.group} ${isPast(p.d, t.start + t.len) ? 'past' : ''}`} onClick={() => setMeet(t)}>{t.title}</button>
+        : <button key={t.id} className={`pill ${t.group ?? 'none'} ${t.done ? 'past done' : isPast(p.d, t.start + t.len) ? 'past' : ''}`} onClick={() => edit(t)}>{t.title}</button>)}
+      {p.todo.map(t => <button key={t.id} className={`pill ${t.group ?? 'none'} ${t.done ? 'past done' : ''}`} onClick={() => edit(t)}>{t.title}</button>)}
+      {p.allDay.map(m => <button key={m.id} className={`pill ${m.group} ${isPast(p.d) ? 'past' : ''}`} onClick={() => setMeet(m)}>{m.title}</button>)}
+      {bills(p.d).map(m => <span key={m.id} className={`pill cash ${isPast(p.d) ? 'past' : ''}`}>{m.name} {m.amount}</span>)}
+    </div></div>)}</div>
+    <div className="fold" />
+  </main>
 
   return <>
-    <main className={`book ${view}`}>
-      <div className="L" ref={list}>
+    {tab === 'Week' ? weekPage() : <main className={`book ${view}`}>
+      <div className="L" data-slot={date}>
         <header className="top">
           <div className="big">{+date.slice(8)}</div>
           <div>
@@ -126,27 +193,17 @@ export function App() {
       <div className="fold" />
       <div className="R">
         <Week date={date} today={today} go={go} />
-        {allDay.length > 0 && <div className="days"><span>All day</span>{allDay.map(m => <button key={m.id} className={`pill ${m.group}`} onClick={() => setMeet(m)}>{m.title}</button>)}</div>}
+        {day.allDay.length > 0 && <div className="days"><span>All day</span>{day.allDay.map(m => <button key={m.id} className={`pill ${m.group}`} onClick={() => setMeet(m)}>{m.title}</button>)}</div>}
         <div className="scroll">
-          <div className="hrs" ref={hours} style={{ height: (hi - lo) * PX }} onClick={e => { if (e.target === e.currentTarget) newTask(place(lo * 60 + Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / PX * 2) * 30, 60)) }}>
-            {Array.from({ length: hi - lo + 1 }, (_, i) => <div className="hr" key={i} style={{ top: i * PX }}>{(nowTop === null || Math.abs(i * PX - nowTop) > 14) && <span>{lo + i}:00</span>}</div>)}
-            {columns([...shown, ...booked].sort((a, b) => a.start - b.start || b.len - a.len)).map(({ t, col, of }) => {
-              const spot = { top: (t.start / 60 - lo) * PX + 1.5, height: Math.max(16, t.len / 60 * PX - 3), left: `calc(58px + (100% - 58px) * ${col / of})`, width: `calc((100% - 58px) / ${of} - ${col + 1 < of ? 3 : 0}px)` }
-              if ('cal' in t) return <div key={t.id} style={spot} className={`ev ${t.group} ${date < today || date === today && t.start + t.len <= minute ? 'past' : ''} ${t.len < 30 ? 'short' : ''}`}><button className="name" onClick={() => setMeet(t)}>{t.title}</button></div>
-              const past = t.done || date < today || date === today && t.start + t.len <= minute
-              return <div key={t.id} className={`ev ${t.group ?? 'none'} ${past ? 'past' : ''} ${t.done ? 'done' : ''} ${t.len < 30 ? 'short' : ''} ${drag?.t.id === t.id ? 'held' : ''}`}
-                style={spot} onPointerDown={e => press(e, t)}>
-                <button className="name" onClick={() => edit(t)} aria-label={`${t.title}, ${clock(t.start)} to ${clock(t.start + t.len)}`}>{t.title}{drag?.t.id === t.id && <em>{clock(t.start)}–{clock(t.start + t.len)}</em>}</button>
-                <Tick title={t.title} on={!!t.done} onTick={() => tick(t, today)} />
-                <span className="grip" onPointerDown={e => press(e, t, true)} />
-              </div>
-            })}
-            {nowTop !== null && <div className="now" style={{ top: nowTop }}><span>{clock(minute)}</span></div>}
+          <div className="hrs" data-hours={date} style={{ height: (hi - lo) * PX }} onClick={start(date)}>
+            {hourMarks.map(m => <div className="hr" key={m.top} style={{ top: m.top }}><span>{m.text}</span></div>)}
+            {blocks(day, 58)}
+            {date === today && nowTop !== null && <div className="now" style={{ top: nowTop }}><span>{clock(minute)}</span></div>}
           </div>
         </div>
       </div>
-    </main>
-    <nav className="tabs">{TABS.map(([t, c]) => <button key={t} className={t === 'Day' ? 'on' : c} disabled={t !== 'Day'} aria-current={t === 'Day' ? 'page' : undefined}>{t}</button>)}</nav>
+    </main>}
+    <nav className="tabs">{TABS.map(([t, c]) => <button key={t} className={t === tab ? 'on' : c} disabled={!BUILT.includes(t)} aria-current={t === tab ? 'page' : undefined} onClick={() => show(t as Tab)}>{t}</button>)}</nav>
     {who}
     {drag && drag.over !== 'hours' && <div className={`ghost ${drag.t.group ?? 'none'}`} style={{ left: drag.x + 10, top: drag.y + 8 }}>{drag.t.title}</div>}
     {(fail || undo) && <div className="toast" role="status">{fail || undo!.text}{!fail && <button onClick={() => { undo!.back(); setUndo(null) }}>Undo</button>}</div>}
