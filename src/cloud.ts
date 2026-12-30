@@ -86,6 +86,15 @@ export async function removeCalendar({ id, ...data }: Cal): Promise<string> {
 // Reminders reach this device even when Legroom is closed. The server only holds the ones coming up.
 const subscribed = async () => (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription()
 const tell = (me: string, s: PushSubscription) => { const { endpoint, keys } = s.toJSON(); return call(me, () => sb.rpc('planner_device', { endpoint, p256dh: keys!.p256dh, auth: keys!.auth })) }
+/** Just after a browser opens, its message service can leave the first request unanswered, so this asks again. */
+async function subscribe(applicationServerKey: string) {
+  const { pushManager } = await navigator.serviceWorker.ready
+  for (let left = 4; ; left--) {
+    const s = await Promise.race([pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }), new Promise<null>(r => setTimeout(r, 8000, null))])
+    if (s) return s
+    if (left === 1) throw Error("The browser's message service didn't answer.")
+  }
+}
 /** Turns reminders on here. Returns what to tell the person if it couldn't. */
 export async function ringOn(): Promise<string> {
   const me = user
@@ -96,12 +105,11 @@ export async function ringOn(): Promise<string> {
     const { data, error } = await sb.functions.invoke('remind', { body: {} })
     if (error) throw error
     await navigator.serviceWorker.register('./sw.js')
-    const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: data.key })
-    await tell(me, s); say({ ring: true }); return ''
-  } catch (e) { 
+    await tell(me, await subscribe(data.key)); say({ ring: true }); return ''
+  } catch (e) {
     console.error('Reminders', e)
     // Brave refuses with an AbortError until this setting is on. It is off to begin with.
-    return 'brave' in navigator && (e as Error).name === 'AbortError' ? 'Brave is blocking this. Open brave://settings/privacy, turn on "Use Google services for push messaging", then quit and reopen Brave.' : "Reminders couldn't be turned on. Try again later."
+    return 'brave' in navigator && (e as Error).name === 'AbortError' ? 'Brave is blocking this. Open brave://settings/privacy, turn on "Use Google services for push messaging", then quit and reopen Brave.' : `Reminders couldn't be turned on. ${(e as Error).message ?? ''}`
   }
 }
 export async function ringOff() {

@@ -411,7 +411,7 @@ function Ring({ on }: { on: boolean }) {
   const [note, setNote] = useState(''), [busy, setBusy] = useState(false)
   return <>
     <div className="cal ring"><span className="name">Reminders on this device</span>
-      <button className="sw" role="switch" aria-checked={on} aria-label="Reminders on this device" disabled={busy} onClick={async () => { setBusy(true); setNote(on ? (await ringOff(), '') : await ringOn()); setBusy(false) }} /></div>
+      <button className="sw" role="switch" aria-checked={on} aria-label="Reminders on this device" disabled={busy} onClick={async () => { setBusy(true); setNote(on ? '' : 'Turning on. This can take half a minute.'); setNote(on ? (await ringOff(), '') : await ringOn()); setBusy(false) }} /></div>
     {note && <p role="alert">{note}</p>}
   </>
 }
