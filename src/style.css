@@ -14,7 +14,7 @@ button{cursor:pointer;touch-action:manipulation}
 .L .wk,.seg,.L .who,.slim{display:none}
 .gap{flex:1}
 .top{display:flex;align-items:flex-end;gap:16px;padding:12px 0}
-.big{font-size:104px;line-height:.78;font-weight:600;letter-spacing:-.07em}
+.big{flex:none;font-size:104px;line-height:.78;font-weight:600;letter-spacing:-.07em}
 h1{font-size:22px;font-weight:600;letter-spacing:-.025em;line-height:1.2}
 .month{color:var(--g);white-space:nowrap}
 .month button{width:22px;font-size:18px;line-height:18px}.month button:first-of-type{margin-left:6px}.month button:hover{color:var(--i)}
@@ -84,13 +84,16 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .acts{display:flex;gap:8px;margin-top:14px}
 .toast{position:fixed;z-index:10;left:50%;bottom:44px;transform:translateX(-50%);background:#1d1d20;color:#fff;border-radius:9px;padding:9px 15px;display:flex;gap:16px;font-size:14px;max-width:calc(100vw - 32px)}.toast button{font-weight:600}
 
+@media(max-width:1199px){
+  .L,.R{padding-inline:26px}.top{gap:12px}.big{font-size:80px}.wide{display:none}.slim{display:inline}
+}
 @media(max-width:899px){
   body{background:#fff}
   .book{inset:0 0 calc(56px + env(safe-area-inset-bottom));display:flex;flex-direction:column;border-radius:0;box-shadow:none}
   .L,.R{padding:0 18px}.L{padding-top:max(10px,env(safe-area-inset-top))}
   .fold,.R .wk,body #root>.who{display:none}
   .L .wk{display:grid;margin-top:4px}.L .who{display:grid;position:static;width:40px;height:40px;background:#f1f1f1;color:var(--i)}
-  .top{gap:10px;padding:8px 0}.big{font-size:60px;flex:none}.wide{display:none}.slim{display:inline}.top .who,.new{flex:none}h1{font-size:20px}
+  .top{gap:10px;padding:8px 0}.big{font-size:60px}.top .who,.new{flex:none}h1{font-size:20px}
   .new{width:40px;height:40px;padding:0;border-radius:50%}.new span{display:none}.new::before{content:"+";font-size:22px;font-weight:400}
   .month button{min-width:24px;height:28px;margin:-5px 0}.month button:first-of-type{margin-left:0}.month .back{margin-left:2px}
   .seg{display:grid;flex:none;grid-template-columns:1fr 1fr;background:#f1f1f2;border-radius:9px;padding:3px;margin-top:12px}
