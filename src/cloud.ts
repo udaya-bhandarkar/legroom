@@ -98,7 +98,11 @@ export async function ringOn(): Promise<string> {
     await navigator.serviceWorker.register('./sw.js')
     const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: data.key })
     await tell(me, s); say({ ring: true }); return ''
-  } catch (e) { console.error('Reminders', e); return "Reminders couldn't be turned on. Try again later." }
+  } catch (e) { 
+    console.error('Reminders', e)
+    // Brave refuses with an AbortError until this setting is on. It is off to begin with.
+    return 'brave' in navigator && (e as Error).name === 'AbortError' ? 'Brave is blocking this. Open brave://settings/privacy, turn on "Use Google services for push messaging", then quit and reopen Brave.' : "Reminders couldn't be turned on. Try again later."
+  }
 }
 export async function ringOff() {
   const s = await subscribed()
