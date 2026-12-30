@@ -11,7 +11,9 @@ The Day page: to-dos, habits, carrying over, hours with dragging, Headroom's bil
 
 The Week page: the same things across seven days. Drag anything of your own to another day or time, or to the all-day row. Click a day to open it.
 
-The Goals page: each goal has steps, and its bar fills as they are ticked. A step is a to-do, so one with a date also shows on that day. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
+The Goals page: each goal has steps, and its bar fills as they are ticked. A step is a to-do, so one with a date also shows on that day.
+
+The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
 ## Run it
 

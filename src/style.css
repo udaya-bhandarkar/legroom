@@ -106,13 +106,17 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .grid .ev{font-size:13px}.grid .ev .name{padding:4px 4px 0 13px;line-height:16px;flex-wrap:wrap;gap:0 6px;overflow-wrap:anywhere}.grid .ev::before{left:4px;top:4px;bottom:4px}.grid .ev .cb{display:none}.grid .ev.short .name{padding-block:0;line-height:14px;flex-wrap:nowrap;white-space:nowrap}
 .rows,.week .who{display:none}
 
-.goals header{display:flex;align-items:center;gap:8px;min-height:36px}.goals .L header{margin-bottom:20px}.goals .L h1{font-size:28px}.goals h1{overflow-wrap:anywhere}.goals header .btn{flex:none}
+.page header{display:flex;align-items:center;gap:8px;min-height:36px}.page .L header{margin-bottom:20px}.page .L h1{font-size:28px}.page h1{overflow-wrap:anywhere}.page header .btn{flex:none}
 .g{display:block;width:100%;text-align:left;padding:16px 16px 17px;border-radius:12px;margin-bottom:12px;color:var(--t);box-shadow:inset 0 0 0 1px var(--l)}.g.on{background:var(--f);box-shadow:none}
 .g>span{display:flex;align-items:baseline;gap:12px}.g b{flex:1;font-size:17px;font-weight:600;line-height:22px;overflow-wrap:anywhere}.g small{color:inherit}.g.done b{text-decoration:line-through}
 .g i{display:block;height:8px;border-radius:8px;background:#efeff0;overflow:hidden}.g>i{margin-top:12px}.g.on>i{background:#ffffffb8}.g i i{background:var(--t)}
 .wkg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:0 3px;text-align:center;font-size:13px;color:var(--g)}.wkg span{display:block;margin-bottom:6px}.wkg .today span{color:var(--red);font-weight:600}
 .wkg button{display:block;width:100%;height:34px;padding:0 5px;margin-bottom:4px;border-radius:7px;font-weight:500;background:var(--f);color:var(--t);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wkg .free{background:#f7f7f7}.wkg .free:hover{background:#efeff0}.wkg .done{text-decoration:line-through}
 .f select{margin-left:-4px;flex:1;min-width:0;height:40px;border:0;outline:0;background:none;font:inherit;color:inherit}
+
+.last h2{margin-top:24px}.last>div{padding:9px 0;font-size:15px}.last span{display:flex;align-items:baseline;gap:12px;justify-content:space-between;overflow-wrap:anywhere}.last i{display:block;height:8px;border-radius:8px;background:#efeff0;overflow:hidden}.last span+i{margin-top:7px}.last i i{background:var(--t);opacity:.8}
+.habits .R header{margin-bottom:22px}.habits .lists>h2{margin-top:0}.grids{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 36px}.grids h2{font-size:15px;margin:0 0 9px;overflow-wrap:anywhere}
+.sq{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.sq button{aspect-ratio:1;border-radius:5px;background:#f1f1f2}.sq button:enabled:hover{background:#e6e6e8}.sq [aria-checked=true],.sq [aria-checked=true]:enabled:hover{background:var(--f);box-shadow:inset 0 0 0 1.5px var(--t)}.sq :disabled{background:none;box-shadow:inset 0 0 0 1px var(--l)}
 
 @media(max-width:1199px){
   .L,.R{padding-inline:26px}.top{gap:10px}.big{font-size:64px}.top .back{padding:0 4px;background:none}.wkg{gap:4px;padding:0}.wkg button{height:40px;padding:0 2px;font-size:12px;line-height:15px;white-space:normal}.wide{display:none}.slim{display:inline}
@@ -141,6 +145,7 @@ input[type=time]::-webkit-calendar-picker-indicator{display:none}
   .rows{display:block;flex:1;min-height:0;overflow-y:auto;padding:0 18px 20px}.rows>div{display:grid;grid-template-columns:42px 1fr;gap:8px;padding:9px 0;border-bottom:1px solid var(--l);min-height:58px}
   .rows>div>button{align-self:start;text-align:left;font-size:13px;font-weight:500;color:var(--g)}.rows b{display:block;font-size:19px;font-weight:600;line-height:1.1;color:var(--i)}.rows .today,.rows .today b{color:var(--red)}
   .rows>div>div{display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start}.rows .pill{line-height:24px;max-width:100%}
-  .goals{overflow-y:auto}.goals .L,.goals .R,.goals .lists{flex:none;overflow:visible}.goals .lists{padding-bottom:0}.goals .R .lists{padding-bottom:24px}.goals .L header{margin:4px 0 12px}.goals .L h1{font-size:24px}.goals .R header{margin-top:14px}
+  .page{overflow-y:auto}.page .L,.page .R,.page .lists{flex:none;overflow:visible}.page .lists{padding-bottom:0}.page .R .lists{padding-bottom:24px}.page .L header{margin:4px 0 12px}.page .L h1{font-size:24px}.page .R header{margin-top:14px}
   .f select{font-size:16px}
+  .last,.habits .R header{display:none}.grids{gap:20px 22px;padding-top:22px}
 }

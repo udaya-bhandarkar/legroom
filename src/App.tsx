@@ -4,11 +4,12 @@ import { addCalendar, removeCalendar, signIn, signOut, useCloud } from './cloud.
 import { cals, clock, columns, dayOf, field, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, say, shift, since, SNAP, steps, tasks, tickId, weekOf, type Goal, type Habit, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
+import type { Items } from './sync.ts'
 
 const TABS = [['Day', ''], ['Week', ''], ['Goals', 'run'], ['Habits', 'me'], ['Meals', 'meal'], ['Study', 'es']]
-const BUILT = ['Day', 'Week', 'Goals']
+const BUILT = ['Day', 'Week', 'Goals', 'Habits']
 /** Height of an hour on each page. */
-const HOUR = { Day: 44, Week: 40, Goals: 44 }
+const HOUR = { Day: 44, Week: 40, Goals: 44, Habits: 44 }
 type Tab = keyof typeof HOUR
 type Kind = 'task' | 'habit' | 'goal'
 type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string; goal?: string }
@@ -18,6 +19,9 @@ type Meet = Meeting & { cal: string; group: string }
 
 const put = (kind: Kind, { id, ...data }: Task | Habit | Goal) => save({ id, kind, data, deleted: false })
 const tick = (t: Task, today: string) => put('task', { ...t, done: t.done ? undefined : today })
+
+const ticked = (items: Items, habit: string, date: string) => { const i = items[tickId(habit, date)]; return !!i && !i.deleted }
+const tickHabit = (items: Items, habit: string, date: string) => save({ id: tickId(habit, date), kind: 'tick', data: { habit, date }, deleted: ticked(items, habit, date) })
 
 /** The time now, kept fresh so the red line moves and the day turns over at midnight. */
 function useNow() {
@@ -37,7 +41,7 @@ export function App() {
   const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false), [meet, setMeet] = useState<Meet | null>(null)
   const [undo, setUndo] = useState<{ text: string; back: () => void } | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null), [goal, setGoal] = useState('')
-  const [tab, setTab] = useState<Tab>(location.hash === '#week' ? 'Week' : location.hash === '#goals' ? 'Goals' : 'Day'), PX = HOUR[tab]
+  const [tab, setTab] = useState(() => (BUILT.find(t => location.hash === `#${t.toLowerCase()}`) ?? 'Day') as Tab), PX = HOUR[tab]
 
   const date = picked || today, go = (d: string) => setPicked(d === today ? '' : d)
   const all = tasks(items), hs = habits(items), gs = goals(items), shownCals = cals(items).filter(c => c.on)
@@ -157,7 +161,7 @@ export function App() {
   </main>
 
   return <>
-    {tab === 'Goals' ? <Goals list={gs} all={all} today={today} who={who} picked={goal} pick={setGoal} edit={setEditing} /> : tab === 'Week' ? weekPage() : <main className={`book ${view}`}>
+    {tab === 'Habits' ? <Habits list={hs} items={items} today={today} who={who} edit={setEditing} /> : tab === 'Goals' ? <Goals list={gs} all={all} today={today} who={who} picked={goal} pick={setGoal} edit={setEditing} /> : tab === 'Week' ? weekPage() : <main className={`book ${view}`}>
       <div className="L" data-slot={date}>
         <header className="top">
           <div className="big">{+date.slice(8)}</div>
@@ -176,10 +180,7 @@ export function App() {
           <Add label="Add a to-do" onAdd={t => add('task', t)} />
           {carried.length > 0 && <><Head>Carried over</Head>{carried.map(t => row(t, <small>{since(t.date, today)}</small>))}</>}
           <Head group="me">Habits</Head>
-          {hs.map(h => {
-            const id = tickId(h.id, date), on = !!items[id] && !items[id].deleted
-            return <Row key={h.id} title={h.title} on={on} group="me" onTick={() => save({ id, kind: 'tick', data: { habit: h.id, date }, deleted: on })} onOpen={() => setEditing({ kind: 'habit', date, ...h })} />
-          })}
+          {hs.map(h => <HabitRow key={h.id} h={h} items={items} date={date} edit={setEditing} />)}
           <Add label="Add a habit" onAdd={t => add('habit', t)} />
           {money.length > 0 && <><Head group="cash">Money</Head>{money.map(m => {
             const n = idx(m.date) - idx(today), when = n === 0 ? 'today' : n === 1 ? 'tomorrow' : say(m.date, { weekday: 'long' })
@@ -204,7 +205,7 @@ export function App() {
     {who}
     {drag && drag.over !== 'hours' && <div className={`ghost ${drag.t.group ?? 'none'}`} style={{ left: drag.x + 10, top: drag.y + 8 }}>{drag.t.title}</div>}
     {(fail || undo) && <div className="toast" role="status">{fail || undo!.text}{!fail && <button onClick={() => { undo!.back(); setUndo(null) }}>Undo</button>}</div>}
-    {editing && <Editor e={editing} today={today} goals={gs} all={all} made={setGoal} close={() => setEditing(null)} pos={Math.max(0, ...(editing.kind === 'goal' ? gs : all).map(t => t.pos)) + 1}
+    {editing && <Editor e={editing} today={today} goals={gs} all={all} made={setGoal} close={() => setEditing(null)} pos={Math.max(0, ...(editing.kind === 'goal' ? gs : editing.kind === 'habit' ? hs : all).map(t => t.pos)) + 1}
       removed={(back, text = 'Deleted') => setUndo({ text, back })} />}
     {meet && <Sheet close={() => setMeet(null)} label={meet.title}>
       <div className="title">{meet.title}</div>
@@ -245,7 +246,7 @@ function Sheet({ close, label, children }: { close: () => void; label: string; c
 function Goals({ list, all, today, who, picked, pick, edit }: { picked: string; pick: (id: string) => void; list: Goal[]; all: Task[]; today: string; who: ReactNode; edit: (e: Editing) => void }) {
   const goal = list.find(g => g.id === picked) ?? list[0], mine = goal ? steps(all, goal.id) : []
   const day = (d: string) => say(d, { day: 'numeric', month: 'short', year: d.slice(0, 4) === today.slice(0, 4) || Math.abs(idx(d) - idx(today)) < 183 ? undefined : 'numeric' })
-  return <main className="book goals">
+  return <main className="book page">
     <div className="L">
       <header><h1>Goals</h1><span className="gap" />{who}<button className="btn dk new" aria-label="New goal" onClick={() => edit({ kind: 'goal', title: '', date: '', group: 'me' })}><span>New goal</span></button></header>
       <div className="lists">{list.map(g => {
@@ -269,6 +270,34 @@ function Goals({ list, all, today, who, picked, pick, edit }: { picked: string; 
           {!on.length && <button className="free" aria-label={`Add a step on ${name}`} onClick={() => edit({ kind: 'task', title: '', date: d, goal: goal.id, group: goal.group })} />}
         </div>
       })}</div>
+    </div>}</div>
+    <div className="fold" />
+  </main>
+}
+
+const HabitRow = ({ h, items, date, edit }: { h: Habit; items: Items; date: string; edit: (e: Editing) => void }) =>
+  <Row title={h.title} on={ticked(items, h.id, date)} group="me" onTick={() => tickHabit(items, h.id, date)} onOpen={() => edit({ kind: 'habit', date, ...h })} />
+
+/** Today and the last seven days on the left, five whole weeks on the right. */
+function Habits({ list, items, today, who, edit }: { list: Habit[]; items: Items; today: string; who: ReactNode; edit: (e: Editing) => void }) {
+  const end = weekOf(today)[6], days = Array.from({ length: 35 }, (_, i) => shift(end, i - 34)), long = (d: string) => say(d, { day: 'numeric', month: 'long' })
+  return <main className="book page habits">
+    <div className="L">
+      <header><h1>Habits</h1><span className="gap" />{who}<button className="btn dk new" aria-label="New habit" onClick={() => edit({ kind: 'habit', title: '', date: today })}><span>New habit</span></button></header>
+      {list.length > 0 && <div className="lists">
+        <Head group="me">Today</Head>
+        {list.map(h => <HabitRow key={h.id} h={h} items={items} date={today} edit={edit} />)}
+        <div className="last me">
+          <h2>Last 7 days</h2>
+          {list.map(h => { const n = Array.from({ length: 7 }, (_, i) => shift(today, -i)).filter(d => ticked(items, h.id, d)).length; return <div key={h.id}><span>{h.title}<small>{n} of 7</small></span><i><i style={{ width: `${n / 7 * 100}%` }} /></i></div> })}
+        </div>
+      </div>}
+    </div>
+    <div className="R">{list.length > 0 && <div className="lists">
+      <header><h1>{long(days[0])} to {long(end)}</h1></header>
+      <div className="grids me">{list.map(h => <section key={h.id} aria-label={h.title}><h2>{h.title}</h2>
+        <div className="sq">{days.map(d => { const name = say(d, { weekday: 'long', day: 'numeric', month: 'long' }); return <button key={d} role="checkbox" aria-checked={ticked(items, h.id, d)} aria-label={name} title={name} disabled={d > today} onClick={() => tickHabit(items, h.id, d)} /> })}</div>
+      </section>)}</div>
     </div>}</div>
     <div className="fold" />
   </main>
