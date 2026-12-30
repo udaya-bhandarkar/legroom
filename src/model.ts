@@ -1,8 +1,10 @@
 // What a day is made of. Dates are ISO strings in the person's own time zone; times are minutes after midnight.
 import type { Item, Items } from './sync.ts'
 
+/** One with `repeat` (weekdays, Monday is 0) is a series starting on `date`. It is never shown itself: its days are, each with the id
+ *  "series:date" and `of` set. Changing one day saves it under that id, and a deleted one is a day skipped. */
 /** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). A `session` is a time set aside to study, not a topic. */
-export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string; session?: boolean }
+export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string; session?: boolean; repeat?: number[]; until?: string; of?: string }
 export type Timed = Task & { start: number; len: number }
 /** A linked calendar. Its private link stays on the server. */
 export type Cal = { id: string; name: string; group: string; on: boolean }
@@ -36,9 +38,38 @@ const byPos = (a: { pos: number; id: string }, b: { pos: number; id: string }) =
 /** Finished goals go last. */
 export const goals = (items: Items) => all<Goal>(items, 'goal').sort((a, b) => +!!a.done - +!!b.done || byPos(a, b))
 /** A step takes its goal's colour. One whose goal is gone is an ordinary task. */
-export const tasks = (items: Items) => {
+export const tasks = (items: Items, from = '', to = '') => {
   const of = new Map(goals(items).map(g => [g.id, g.group]))
-  return all<Task>(items, 'task').map(t => t.goal && of.has(t.goal) ? { ...t, group: of.get(t.goal) } : { ...t, goal: undefined }).sort(byPos)
+  return saved(items).flatMap(t => !t.repeat ? [t] : daysOf(t, from, to).filter(d => !items[`${t.id}:${d}`]).map(d => dayIn(t, d)))
+    .map(t => t.goal && of.has(t.goal) ? { ...t, group: of.get(t.goal) } : { ...t, goal: undefined }).sort(byPos)
+}
+/** Tasks as they are stored: series, not their days. */
+export const saved = (items: Items) => all<Task>(items, 'task')
+const daysOf = (t: Task, from: string, to: string) => {
+  const a = from > t.date ? from : t.date, b = t.until && t.until < to ? t.until : to, out: string[] = []
+  for (let d = a; d <= b; d = shift(d, 1)) if (t.repeat!.includes(weekday(d))) out.push(d)
+  return out
+}
+const dayIn = ({ repeat: _, until: _u, ...t }: Task, date: string): Task => ({ ...t, id: `${t.id}:${date}`, date, of: t.id })
+
+type Change = Omit<Item, 'at'>
+const row = ({ id, ...data }: Task, deleted = false): Change => ({ id, kind: 'task', data, deleted })
+/** Saves a task. If it repeats, being done belongs to its first day only. */
+export const write = (t: Task): Change[] => {
+  if (!t.repeat?.length) return [row({ ...t, repeat: undefined, until: undefined })]
+  const series = { ...t, done: undefined, of: undefined }
+  return [row(series), ...t.done && t.repeat.includes(weekday(t.date)) ? [row({ ...dayIn(series, t.date), done: t.done })] : []]
+}
+/** Changes a series from one of its days on, or ends it there. Earlier days and finished ones stay as they are. */
+export function fromHere(items: Items, id: string, next: Task | null): Change[] {
+  const cut = id.length - 11, series = { ...items[id.slice(0, cut)].data, id: id.slice(0, cut) } as Task, date = id.slice(cut + 1)
+  const later = Object.values(items).filter(i => i.kind === 'task' && i.data.of === series.id && i.id.slice(cut + 1) >= date)
+  return [
+    row(date <= series.date ? series : { ...series, until: shift(date, -1) }, date <= series.date),
+    ...later.filter(i => !i.deleted && (!i.data.done || i.id === id)).map(i => ({ id: i.id, kind: i.kind, data: i.data, deleted: true })),
+    ...next ? write({ ...next, date, until: series.until }) : [],
+    ...next?.repeat?.length ? later.filter(i => i.id !== id && (i.deleted || i.data.done)).map(i => row(dayIn(next, i.id.slice(cut + 1)), true)) : [],
+  ]
 }
 /** A goal's steps, soonest first, with undated ones at the end. */
 export const steps = (ts: Task[], goal: string) => ts.filter(t => t.goal === goal).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : (a.start ?? -1) - (b.start ?? -1) || byPos(a, b))
@@ -47,13 +78,13 @@ export const cals = (items: Items) => all<Cal>(items, 'settings').filter(c => c.
 export const tickId = (habit: string, date: string) => `${habit}:${date}`
 
 export const isTimed = (t: Task): t is Timed => t.start !== undefined && t.len !== undefined
-/** `carried` is everything unfinished from earlier days. It shows on today only, and stays there for the day once ticked. */
+/** `carried` is everything unfinished from earlier days, except things that repeat. It shows on today only, and stays there for the day once ticked. */
 export function dayOf(ts: Task[], date: string, today: string) {
   const own = ts.filter(t => t.date === date)
   return {
     todo: own.filter(t => !isTimed(t)),
     timed: own.filter(isTimed).sort((a, b) => a.start - b.start || b.len - a.len),
-    carried: date === today ? ts.filter(t => t.date && t.date < today && (!t.done || t.done === today)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : byPos(a, b)) : [],
+    carried: date === today ? ts.filter(t => t.date && !t.of && t.date < today && (!t.done || t.done === today)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : byPos(a, b)) : [],
   }
 }
 

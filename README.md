@@ -15,7 +15,9 @@ The Goals page: each goal has steps, and its bar fills as they are ticked. A ste
 
 The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it.
 
-The Study page: each subject has topics, study times and a countdown to its exam. Study times and dated topics also show on their days. A subject is stored as a goal with `study` set. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
+The Study page: each subject has topics, study times and a countdown to its exam. Study times and dated topics also show on their days. A subject is stored as a goal with `study` set.
+
+Things can repeat on chosen weekdays. Changing one asks whether to change that day only or every later one too. A missed repeat does not carry over. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
 ## Run it
 

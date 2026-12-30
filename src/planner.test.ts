@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, goals, place, range, since, steps, tasks, weekOf, type Task } from './model.ts'
+import { columns, dayOf, fromHere, goals, place, range, since, steps, tasks, weekOf, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
 
@@ -30,6 +30,29 @@ test('goals: steps take the goal colour, sort by day, and undated ones never lan
   eq(ts.find(t => t.id === 'lost')!.goal, undefined)
   const d = dayOf(ts, '2027-01-06', '2027-01-06')
   eq([d.todo, d.carried].map(l => l.map(t => t.id)), [['lost'], ['soon']])
+})
+test('repeats: days come from the series, and one day or all later ones can change', () => {
+  let l: Local = empty()
+  const save = (list: Omit<Item, 'at'>[]) => { l = change(l, list) }
+  const on = (from = '2027-01-04', to = '2027-01-24') => tasks(l.items, from, to).sort((a, b) => a.date < b.date ? -1 : 1).map(t => `${t.date.slice(5)} ${t.title}${t.done ? ' done' : ''}`)
+  // Tuesdays and Fridays, from Tuesday 5 January, with the first one done.
+  save(write(task('s', { date: '2027-01-05', title: 'A', repeat: [1, 4], done: '2027-01-05' })))
+  eq(on(), ['01-05 A done', '01-08 A', '01-12 A', '01-15 A', '01-19 A', '01-22 A'])
+  eq(on('2027-01-15', '2027-01-15'), ['01-05 A done', '01-15 A'])
+  // Move one, skip one, finish a later one early.
+  const day = (d: string) => tasks(l.items, d, d).find(t => t.id === `s:${d}`)!
+  save(write({ ...day('2027-01-08'), date: '2027-01-09' }))
+  save(write(day('2027-01-15')).map(i => ({ ...i, deleted: true })))
+  save(write({ ...day('2027-01-22'), done: '2027-01-12' }))
+  eq(on(), ['01-05 A done', '01-09 A', '01-12 A', '01-19 A', '01-22 A done'])
+  eq(dayOf(tasks(l.items, '2027-01-04', '2027-01-20'), '2027-01-20', '2027-01-20').carried, [])
+  // From the 12th on it is B. Nothing earlier changes, the skipped day stays skipped, the finished one stays.
+  save(fromHere(l.items, 's:2027-01-12', { ...day('2027-01-12'), id: 'n', of: undefined, title: 'B', repeat: [1, 4] }))
+  eq(on('2027-01-04', '2027-01-31'), ['01-05 A done', '01-09 A', '01-12 B', '01-19 B', '01-22 A done', '01-26 B', '01-29 B'])
+  save(fromHere(l.items, 'n:2027-01-26', null))
+  eq(on('2027-01-04', '2027-03-31').length, 5)
+  save(fromHere(l.items, 'n:2027-01-12', null))
+  eq(on('2027-01-04', '2027-03-31'), ['01-05 A done', '01-09 A', '01-22 A done'])
 })
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])
