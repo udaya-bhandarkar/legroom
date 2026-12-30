@@ -25,4 +25,4 @@ Done on 30 December 2026 in Headroom's project:
 1. Ran `supabase/migrations/20261230200000_planner.sql`. It adds the planner's own table and leaves Headroom's alone.
 2. Allowed `http://localhost:5210/` under Authentication, URL Configuration, Redirect URLs. A hosted address needs adding there too.
 
-Still to do there: run `supabase/migrations/20261230230000_planner_calendars.sql`. It turns on Supabase's free `http` extension, which fetches the calendar, and adds a table for the private calendar links. Devices can add or remove a link but never read it back.
+3. Ran `supabase/migrations/20261230230000_planner_calendars.sql`. It turns on Supabase's free `http` extension, which fetches the calendar, and adds a table for the private calendar links. Devices can add or remove a link but never read it back.
