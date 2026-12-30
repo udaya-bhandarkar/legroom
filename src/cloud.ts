@@ -1,8 +1,10 @@
 // Signs in with the same account as Headroom, keeps devices in step, and reads Headroom's bills.
 import { useSyncExternalStore } from 'react'
 import { createClient, type User } from '@supabase/supabase-js'
+import { readCalendar, type Calendar } from './calendar.ts'
+import { cals, type Cal } from './model.ts'
 import type { Row as MoneyRow } from './money.ts'
-import { disk, hooks } from './store.ts'
+import { disk, hooks, save } from './store.ts'
 import { empty, sync, type Api, type Item, type Row } from './sync.ts'
 
 const back = /[?#&](code|error)=/.test(location.href)
@@ -10,10 +12,10 @@ const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_
 if (back) sb.auth.initialize().then(({ error }) => { history.replaceState(null, '', location.pathname); if (error) say({ note: "Sign-in didn't finish. Please try again." }) })
 
 type Kind = 'off' | 'syncing' | 'synced' | 'offline' | 'problem' | 'other'
-export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[] }
+export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[]; calendars: Record<string, Calendar>; calFail: string[] }
 const MONEY = 'planner-money'
 const kept = (): MoneyRow[] => { try { return JSON.parse(localStorage.getItem(MONEY) ?? '[]') } catch { return [] } }
-let now: Cloud = { kind: 'off', email: '', note: '', money: kept() }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
+let now: Cloud = { kind: 'off', email: '', note: '', money: kept(), calendars: {}, calFail: [] }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
 const seers = new Set<() => void>()
 const say = (n: Partial<Cloud>) => { now = { ...now, ...n }; seers.forEach(f => f()) }
 export const useCloud = () => useSyncExternalStore(f => { seers.add(f); return () => { seers.delete(f) } }, () => now)
@@ -35,6 +37,50 @@ const alone = <T,>(f: () => Promise<T>) => navigator.locks.request('planner-sync
 async function money(me: string) {
   const rows = await call<MoneyRow[]>(me, () => sb.from('records').select('kind,id,data').in('kind', ['rec', 'cat', 'settings']).eq('deleted', false))
   localStorage.setItem(MONEY, JSON.stringify(rows)); say({ money: rows })
+}
+
+// Calendar files are kept in the browser's cache so they open offline too.
+const file = (id: string) => `/calendar/${encodeURIComponent(id)}`
+const saved = 'planner-calendars', fetched = new Map<string, number>()
+const known = (id: string, text: string) => say({ calendars: { ...now.calendars, [id]: readCalendar(text) }, calFail: now.calFail.filter(x => x !== id) })
+const opened = (async () => {
+  if (!disk.read().user) return
+  const store = await caches.open(saved)
+  for (const c of cals(disk.read().items)) { const hit = await store.match(file(c.id)); if (hit) known(c.id, await hit.text()) }
+})().catch(e => console.error('Saved calendars', e))
+async function pullCalendar(me: string, id: string) {
+  const text = await call<string | null>(me, () => sb.rpc('planner_calendar', { id }))
+  if (!text) throw Error('No such calendar')
+  known(id, text); fetched.set(id, Date.now())
+  await (await caches.open(saved)).put(file(id), new Response(text)).catch(() => {})
+}
+/** Google's copy is fetched again every ten minutes. */
+async function calendars(me: string) {
+  await opened
+  for (const c of cals(disk.read().items)) if (c.on && Date.now() - (fetched.get(c.id) ?? 0) > 6e5) {
+    fetched.set(c.id, Date.now())
+    await pullCalendar(me, c.id).catch(e => { console.error('Calendar', e); say({ calFail: [...new Set([...now.calFail, c.id])] }) })
+  }
+}
+/** Links a Google calendar. Returns what to tell the person if it couldn't. */
+export async function addCalendar(link: string, group: string): Promise<string> {
+  const me = user, id = `cal:${crypto.randomUUID()}`
+  if (!me) return 'Sign in first.'
+  try {
+    await call(me, () => sb.rpc('planner_add_calendar', { id, link: link.trim() }))
+    try { await pullCalendar(me, id) } catch (e) { await call(me, () => sb.rpc('planner_remove_calendar', { id })).catch(() => {}); throw e }
+    save({ id, kind: 'settings', data: { name: now.calendars[id].name, group, on: true }, deleted: false })
+    return ''
+  } catch (e) {
+    const { code } = e as { code?: string }
+    return code === '22023' ? "That isn't a Google calendar link. It ends in basic.ics." : code === '54000' ? 'Ten calendars is the most.' : trouble(e).kind === 'offline' ? "Your account can't be reached. Try again later." : "Google didn't open that calendar. Check the link."
+  }
+}
+export async function removeCalendar({ id, ...data }: Cal): Promise<string> {
+  try { await call(user, () => sb.rpc('planner_remove_calendar', { id })) } catch { return "That couldn't be removed. Try again when you're online." }
+  save({ id, kind: 'settings', data, deleted: true })
+  await (await caches.open(saved)).delete(file(id)).catch(() => {})
+  return ''
 }
 
 function trouble(e: unknown): Partial<Cloud> {
@@ -63,6 +109,7 @@ async function run() {
     } while (again && me === user)
     // Bills are extra: if they can't be read, the last known ones stay.
     await money(me).catch(e => console.error('Headroom bills', e))
+    await calendars(me)
   } catch (e) { if (me === user) say(trouble(e)) }
   busy = false
   if (user && me !== user) run()
@@ -102,7 +149,8 @@ export async function signOut() {
       setUser(null)
       if (mine) disk.update(empty)
       localStorage.removeItem(MONEY)
-      say({ money: [], note: '' })
+      await caches.delete(saved); fetched.clear()
+      say({ money: [], calendars: {}, calFail: [], note: '' })
     })
   } catch { say({ note: "Not signed out, because your latest changes haven't reached your account yet." }) }
 }

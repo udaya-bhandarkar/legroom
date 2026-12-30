@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as Press, type ReactNode } from 'react'
-import { signIn, signOut, useCloud } from './cloud.ts'
-import { clock, columns, dayOf, field, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, say, shift, since, SNAP, tasks, tickId, weekOf, type Habit, type Task, type Timed } from './model.ts'
+import type { Meeting } from './calendar.ts'
+import { addCalendar, removeCalendar, signIn, signOut, useCloud } from './cloud.ts'
+import { cals, clock, columns, dayOf, field, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, say, shift, since, SNAP, tasks, tickId, weekOf, type Habit, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 
@@ -9,6 +10,8 @@ const PX = 44
 type Kind = 'task' | 'habit'
 type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string }
 type Drag = { t: Task; start: number; len: number; x: number; y: number; over: 'hours' | 'list' | '' }
+
+type Meet = Meeting & { cal: string; group: string }
 
 const put = (kind: Kind, { id, ...data }: Task | Habit) => save({ id, kind, data, deleted: false })
 const tick = (t: Task, today: string) => put('task', { ...t, done: t.done ? undefined : today })
@@ -28,14 +31,16 @@ export function App() {
   const now = useNow(), today = localToday(now), minute = now.getHours() * 60 + now.getMinutes()
   const { items } = useLocal(), cloud = useCloud(), fail = useFail()
   const [picked, setPicked] = useState(''), [view, setView] = useState<'list' | 'hours'>('list')
-  const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false)
+  const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false), [meet, setMeet] = useState<Meet | null>(null)
   const [undo, setUndo] = useState<{ text: string; back: () => void } | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const hours = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
 
   const date = picked || today, go = (d: string) => setPicked(d === today ? '' : d)
   const all = tasks(items), { todo, timed, carried } = dayOf(all, date, today), hs = habits(items)
-  const [lo, hi] = range(timed), money = due(cloud.money, date, shift(date, 2))
+  const meets: Meet[] = cals(items).filter(c => c.on).flatMap(c => (cloud.calendars[c.id]?.on(date) ?? []).map(e => ({ ...e, cal: c.name, group: c.group })))
+  const booked = meets.filter((m): m is Meet & { start: number; len: number } => m.start !== undefined), allDay = meets.filter(m => m.start === undefined)
+  const [lo, hi] = range([...timed, ...booked]), money = due(cloud.money, date, shift(date, 2))
 
   useEffect(() => { if (undo) { const t = setTimeout(() => setUndo(null), 6000); return () => clearTimeout(t) } }, [undo])
   useEffect(() => { document.title = date === today ? 'Legroom' : `${say(date, { weekday: 'short', day: 'numeric', month: 'short' })} – Legroom` }, [date, today])
@@ -121,13 +126,16 @@ export function App() {
       <div className="fold" />
       <div className="R">
         <Week date={date} today={today} go={go} />
+        {allDay.length > 0 && <div className="days"><span>All day</span>{allDay.map(m => <button key={m.id} className={`pill ${m.group}`} onClick={() => setMeet(m)}>{m.title}</button>)}</div>}
         <div className="scroll">
           <div className="hrs" ref={hours} style={{ height: (hi - lo) * PX }} onClick={e => { if (e.target === e.currentTarget) newTask(place(lo * 60 + Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / PX * 2) * 30, 60)) }}>
             {Array.from({ length: hi - lo + 1 }, (_, i) => <div className="hr" key={i} style={{ top: i * PX }}>{(nowTop === null || Math.abs(i * PX - nowTop) > 14) && <span>{lo + i}:00</span>}</div>)}
-            {columns(shown).map(({ t, col, of }) => {
+            {columns([...shown, ...booked].sort((a, b) => a.start - b.start || b.len - a.len)).map(({ t, col, of }) => {
+              const spot = { top: (t.start / 60 - lo) * PX + 1.5, height: Math.max(16, t.len / 60 * PX - 3), left: `calc(58px + (100% - 58px) * ${col / of})`, width: `calc((100% - 58px) / ${of} - ${col + 1 < of ? 3 : 0}px)` }
+              if ('cal' in t) return <div key={t.id} style={spot} className={`ev ${t.group} ${date < today || date === today && t.start + t.len <= minute ? 'past' : ''} ${t.len < 30 ? 'short' : ''}`}><button className="name" onClick={() => setMeet(t)}>{t.title}</button></div>
               const past = t.done || date < today || date === today && t.start + t.len <= minute
               return <div key={t.id} className={`ev ${t.group ?? 'none'} ${past ? 'past' : ''} ${t.done ? 'done' : ''} ${t.len < 30 ? 'short' : ''} ${drag?.t.id === t.id ? 'held' : ''}`}
-                style={{ top: (t.start / 60 - lo) * PX + 1.5, height: Math.max(16, t.len / 60 * PX - 3), left: `calc(58px + (100% - 58px) * ${col / of})`, width: `calc((100% - 58px) / ${of} - ${col + 1 < of ? 3 : 0}px)` }} onPointerDown={e => press(e, t)}>
+                style={spot} onPointerDown={e => press(e, t)}>
                 <button className="name" onClick={() => edit(t)} aria-label={`${t.title}, ${clock(t.start)} to ${clock(t.start + t.len)}`}>{t.title}{drag?.t.id === t.id && <em>{clock(t.start)}–{clock(t.start + t.len)}</em>}</button>
                 <Tick title={t.title} on={!!t.done} onTick={() => tick(t, today)} />
                 <span className="grip" onPointerDown={e => press(e, t, true)} />
@@ -144,6 +152,13 @@ export function App() {
     {(fail || undo) && <div className="toast" role="status">{fail || undo!.text}{!fail && <button onClick={() => { undo!.back(); setUndo(null) }}>Undo</button>}</div>}
     {editing && <Editor e={editing} today={today} close={() => setEditing(null)} pos={Math.max(0, ...all.map(t => t.pos)) + 1}
       removed={back => setUndo({ text: 'Deleted', back })} />}
+    {meet && <Sheet close={() => setMeet(null)} label={meet.title}>
+      <div className="title">{meet.title}</div>
+      <div className="f"><span>Day</span>{say(meet.date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+      <div className="f"><span>Time</span>{meet.start === undefined ? 'All day' : `${clock(meet.start)} to ${clock(meet.start + meet.len!)}`}</div>
+      {meet.where && <div className="f"><span>Where</span><div className="long">{meet.where}</div></div>}
+      <div className="f"><span>From</span><span className={`pill ${meet.group}`}>{meet.cal}</span></div>
+    </Sheet>}
     {account && <Account close={() => setAccount(false)} />}
   </>
 }
@@ -198,7 +213,7 @@ function Editor({ e, today, close, pos, removed }: { e: Editing; today: string; 
         if (n !== undefined) setTo(field(Math.min(1439, n + (start !== undefined && end !== undefined && end > start ? end - start : 60)))); else if (!x.target.value) setTo('')
         setFrom(x.target.value)
       }} />{start !== undefined && <>to <input type="time" aria-label="To" value={to} onChange={x => setTo(x.target.value)} /><button type="button" className="clear" onClick={() => { setFrom(''); setTo('') }}>Clear</button></>}</div>
-      <div className="f"><span>Kind</span><div className="pills">{GROUPS.map(([g, t]) => <button type="button" key={g} className={`pill ${g}`} aria-pressed={v.group === g} onClick={() => up({ group: v.group === g ? undefined : g })}>{t}</button>)}</div></div>
+      <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={g => up({ group: v.group === g ? undefined : g })} /></div>
       <label className="f"><span>Notes</span><textarea rows={1} maxLength={4000} placeholder="Add a note" value={v.note ?? ''} onChange={x => up({ note: x.target.value })} /></label>
     </>}
     <div className="acts">{v.id && <button type="button" className="btn del" onClick={() => { const { kind, id, ...data } = e; removed(save({ id: id!, kind, data, deleted: true })); close() }}>Delete</button>}<span className="gap" /><button className="btn dk">Save</button></div>
@@ -211,6 +226,33 @@ function Account({ close }: { close: () => void }) {
   return <Sheet close={close} label="Account">
     <div className="title"><b>{c.email || 'Not signed in'}</b></div>
     <p>{c.note || STATE[c.kind] || 'Use the same Google account as Headroom.'}</p>
+    {c.email && <Calendars />}
     <div className="acts">{c.email ? <button className="btn" onClick={signOut}>Sign out</button> : <button className="btn dk" onClick={signIn}>Sign in with Google</button>}<span className="gap" /><button className="btn" onClick={close}>Close</button></div>
   </Sheet>
+}
+
+const Pills = ({ value, set }: { value: string; set: (g: string) => void }) => <div className="pills">{GROUPS.map(([g, t]) => <button type="button" key={g} className={`pill ${g}`} aria-pressed={value === g} onClick={() => set(g)}>{t}</button>)}</div>
+
+function Calendars() {
+  const { items } = useLocal(), { calFail } = useCloud(), list = cals(items)
+  const [adding, setAdding] = useState(false), [link, setLink] = useState(''), [group, setGroup] = useState('work'), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setBusy(true)
+    const n = await addCalendar(link, group)
+    setBusy(false); setNote(n)
+    if (!n) { setAdding(false); setLink('') }
+  }
+  return <>
+    <h2>Calendars</h2>
+    {list.map(c => <div className={`cal ${c.group}`} key={c.id}><u /><span className="name">{c.name}{calFail.includes(c.id) && <small> Not updating</small>}</span>
+      <button className="clear" onClick={async () => setNote(await removeCalendar(c))}>Remove</button>
+      <button className="sw" role="switch" aria-checked={c.on} aria-label={`Show ${c.name}`} onClick={() => { const { id, ...data } = c; save({ id, kind: 'settings', data: { ...data, on: !c.on }, deleted: false }) }} /></div>)}
+    {adding ? <form onSubmit={submit}>
+      <p>In Google Calendar on a computer, open Settings and choose your calendar. Copy “Secret address in iCal format” and paste it here.</p>
+      <label className="f"><span>Link</span><input value={link} required autoFocus autoComplete="off" spellCheck={false} placeholder="https://calendar.google.com/…" onChange={e => setLink(e.target.value)} /></label>
+      <div className="f"><span>Kind</span><Pills value={group} set={setGroup} /></div>
+      <div className="acts"><span className="gap" /><button type="button" className="btn" onClick={() => { setAdding(false); setNote('') }}>Cancel</button><button className="btn dk" disabled={busy}>{busy ? 'Adding…' : 'Add'}</button></div>
+    </form> : <button className="k add more" onClick={() => setAdding(true)}><span>+</span>Add a Google calendar</button>}
+    {note && <p role="alert">{note}</p>}
+  </>
 }

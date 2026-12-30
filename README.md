@@ -7,7 +7,7 @@ A personal diary-style planner. For one person, Mac first, phone too, at no cost
 
 ## Built so far
 
-The Day page: to-dos, habits, carrying over, hours with dragging, and Headroom's bills. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
+The Day page: to-dos, habits, carrying over, hours with dragging, Headroom's bills, and Google calendars (read only). The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
 ## Run it
 
@@ -24,3 +24,5 @@ Done on 30 December 2026 in Headroom's project:
 
 1. Ran `supabase/migrations/20261230200000_planner.sql`. It adds the planner's own table and leaves Headroom's alone.
 2. Allowed `http://localhost:5210/` under Authentication, URL Configuration, Redirect URLs. A hosted address needs adding there too.
+
+Still to do there: run `supabase/migrations/20261230230000_planner_calendars.sql`. It turns on Supabase's free `http` extension, which fetches the calendar, and adds a table for the private calendar links. Devices can add or remove a link but never read it back.

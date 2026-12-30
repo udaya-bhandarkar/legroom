@@ -1,7 +1,9 @@
+process.env.TZ = 'Europe/London'
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { readCalendar } from './calendar.ts'
 import { columns, dayOf, place, range, since, weekOf, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
@@ -43,8 +45,13 @@ before(async () => {
     alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on functions to anon, authenticated;
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
-    create publication supabase_realtime; insert into auth.users values ('${A}'), ('${B}');`)
+    create publication supabase_realtime; create schema extensions;
+    create function extensions.http_set_curlopt(text, text) returns boolean language sql as 'select true';
+    create function extensions.http_get(url text) returns table (status integer, content text) language sql as $$ select case when url like '%gone%' then 404 else 200 end, 'BEGIN:VCALENDAR ' || url $$;
+    insert into auth.users values ('${A}'), ('${B}');`)
   await db.exec(readFileSync(new URL('../supabase/migrations/20261230200000_planner.sql', import.meta.url), 'utf8'))
+  // Supabase's web-fetching extension isn't in the local Postgres, so the stand-ins above take its place.
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261230230000_planner_calendars.sql', import.meta.url), 'utf8').replace(/^create extension.*$/m, ''))
 })
 const as = <T,>(uid: string, sql: string, args: unknown[] = []) => db.transaction(async t => {
   await t.exec(`set local role ${uid ? 'authenticated' : 'anon'}; set local request.uid = '${uid}'`)
@@ -92,4 +99,38 @@ test('privacy: people see only their own planner and cannot write to the table d
   const b = device(B); b.set('x', 'mine'); await b.sync()
   eq((await as<{ data: { title: string } }>(B, 'select data from planner_items')).map(r => r.data.title), ['mine'])
   await assert.rejects(as(A, `select * from planner_push('[{"id":"q","kind":"nope","data":{},"at":1}]')`), /check constraint/)
+})
+
+test('calendars: links are private, only Google addresses are accepted, and each person has their own', async () => {
+  const link = 'https://calendar.google.com/calendar/ical/me%40gmail.com/private-0a1b2c/basic.ics'
+  const add = (u: string, id: string, l: string) => as(u, 'select planner_add_calendar($1, $2)', [id, l]), get = (u: string, id: string) => as<{ t: string }>(u, 'select planner_calendar($1) as t', [id]).then(r => r[0].t)
+  await add(A, 'c', link); assert.equal(await get(A, 'c'), `BEGIN:VCALENDAR ${link}`); assert.equal(await get(B, 'c'), null)
+  for (const l of ['http://localhost/basic.ics', 'https://calendar.google.com.evil.com/calendar/ical/a/public/basic.ics', 'https://calendar.google.com/calendar/ical/a/../../x/public/basic.ics', `${link}?x=1`, `${link}\nx`, '']) await assert.rejects(add(A, 'x', l), /Not a Google calendar link/)
+  await add(A, 'g', 'https://calendar.google.com/calendar/ical/gone/public/basic.ics'); await assert.rejects(get(A, 'g'), /did not return/)
+  for (const u of [A, B]) await assert.rejects(as(u, 'select * from planner_calendars'), /permission denied/)
+  await assert.rejects(get('', 'c'), /permission denied/); await assert.rejects(add('', 'c', link), /permission denied/)
+  await as(B, `select planner_remove_calendar('c')`); assert.ok(await get(A, 'c'))
+  await as(A, `select planner_remove_calendar('c')`); assert.equal(await get(A, 'c'), null)
+})
+test('calendar files: time zones, repeats, changed and cancelled dates, all-day and overnight', () => {
+  const ev = (...l: string[]) => ['BEGIN:VEVENT', ...l, 'END:VEVENT']
+  const c = readCalendar(['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Work',
+    'BEGIN:VTIMEZONE', 'TZID:America/New_York', 'BEGIN:DAYLIGHT', 'TZOFFSETFROM:-0500', 'TZOFFSETTO:-0400', 'DTSTART:19700308T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU', 'END:DAYLIGHT', 'BEGIN:STANDARD', 'TZOFFSETFROM:-0400', 'TZOFFSETTO:-0500', 'DTSTART:19701101T020000', 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU', 'END:STANDARD', 'END:VTIMEZONE',
+    ...ev('UID:ny', 'SUMMARY:New York', 'DTSTART;TZID=America/New_York:20270106T090000', 'DTEND;TZID=America/New_York:20270106T100000'),
+    ...ev('UID:summer', 'SUMMARY:Summer', 'DTSTART:20270701T090000Z', 'DTEND:20270701T093000Z'),
+    ...ev('UID:w', 'SUMMARY:Weekly', 'DTSTART:20260107T100000Z', 'DTEND:20260107T110000Z', 'RRULE:FREQ=WEEKLY', 'EXDATE:20270113T100000Z'),
+    ...ev('UID:w', 'SUMMARY:Weekly moved', 'RECURRENCE-ID:20270120T100000Z', 'DTSTART:20270121T150000Z', 'DTEND:20270121T160000Z'),
+    ...ev('UID:x', 'SUMMARY:Off', 'STATUS:CANCELLED', 'DTSTART:20270106T100000Z', 'DTEND:20270106T110000Z'),
+    ...ev('UID:h', 'SUMMARY:Holiday', 'DTSTART;VALUE=DATE:20270130', 'DTEND;VALUE=DATE:20270202'),
+    ...ev('UID:n', 'SUMMARY:Night', 'DTSTART:20270115T230000Z', 'DTEND:20270116T010000Z'),
+    ...ev('UID:m', 'SUMMARY:To midnight', 'DTSTART:20270118T220000Z', 'DTEND:20270119T000000Z'),
+    'END:VCALENDAR'].join('\r\n'))
+  const on = (d: string) => c.on(d).map(e => [e.title, e.start, e.len])
+  assert.equal(c.name, 'Work')
+  eq(on('2027-01-06'), [['New York', 840, 60], ['Weekly', 600, 60]])
+  eq(on('2027-07-01'), [['Summer', 600, 30]])
+  eq([on('2027-01-13'), on('2027-01-20')], [[], []]); eq(on('2027-01-21'), [['Weekly moved', 900, 60]]); eq(on('2027-01-27'), [['Weekly', 600, 60]])
+  eq(['2027-01-29', '2027-01-30', '2027-02-01', '2027-02-02'].map(d => on(d).length), [0, 1, 1, 0])
+  eq([on('2027-01-15'), on('2027-01-16')], [[['Night', 1380, 60]], [['Night', 0, 60]]])
+  eq([on('2027-01-18'), on('2027-01-19')], [[['To midnight', 1320, 120]], []])
 })

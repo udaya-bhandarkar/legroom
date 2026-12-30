@@ -3,6 +3,8 @@ import type { Item, Items } from './sync.ts'
 
 export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string }
 export type Timed = Task & { start: number; len: number }
+/** A linked calendar. Its private link stays on the server. */
+export type Cal = { id: string; name: string; group: string; on: boolean }
 export type Habit = { id: string; title: string; pos: number }
 
 /** Colour classes. Goals will add their own groups. */
@@ -30,6 +32,7 @@ const all = <T,>(items: Items, kind: Item['kind']) => Object.values(items).filte
 const byPos = (a: { pos: number; id: string }, b: { pos: number; id: string }) => a.pos - b.pos || (a.id < b.id ? -1 : 1)
 export const tasks = (items: Items) => all<Task>(items, 'task').sort(byPos)
 export const habits = (items: Items) => all<Habit>(items, 'habit').sort(byPos)
+export const cals = (items: Items) => all<Cal>(items, 'settings').filter(c => c.id.startsWith('cal:'))
 export const tickId = (habit: string, date: string) => `${habit}:${date}`
 
 export const isTimed = (t: Task): t is Timed => t.start !== undefined && t.len !== undefined
