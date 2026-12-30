@@ -1,14 +1,16 @@
 // What a day is made of. Dates are ISO strings in the person's own time zone; times are minutes after midnight.
 import type { Item, Items } from './sync.ts'
 
-export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string }
+/** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). */
+export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string }
 export type Timed = Task & { start: number; len: number }
 /** A linked calendar. Its private link stays on the server. */
 export type Cal = { id: string; name: string; group: string; on: boolean }
 export type Habit = { id: string; title: string; pos: number }
+export type Goal = { id: string; title: string; pos: number; group: string; date?: string; done?: string }
 
-/** Colour classes. Goals will add their own groups. */
-export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Study'], ['meal', 'Meals']] as const
+/** Colour classes. */
+export const GROUPS = [['work', 'Work'], ['me', 'Personal'], ['es', 'Study'], ['meal', 'Meals'], ['run', 'Fitness'], ['room', 'Home']] as const
 export const SNAP = 15
 
 const DAY = 864e5
@@ -30,7 +32,15 @@ export const minutes = (v: string) => /^\d\d:\d\d$/.test(v) ? +v.slice(0, 2) * 6
 
 const all = <T,>(items: Items, kind: Item['kind']) => Object.values(items).filter(i => i.kind === kind && !i.deleted).map(i => ({ ...i.data, id: i.id }) as T)
 const byPos = (a: { pos: number; id: string }, b: { pos: number; id: string }) => a.pos - b.pos || (a.id < b.id ? -1 : 1)
-export const tasks = (items: Items) => all<Task>(items, 'task').sort(byPos)
+/** Finished goals go last. */
+export const goals = (items: Items) => all<Goal>(items, 'goal').sort((a, b) => +!!a.done - +!!b.done || byPos(a, b))
+/** A step takes its goal's colour. One whose goal is gone is an ordinary task. */
+export const tasks = (items: Items) => {
+  const of = new Map(goals(items).map(g => [g.id, g.group]))
+  return all<Task>(items, 'task').map(t => t.goal && of.has(t.goal) ? { ...t, group: of.get(t.goal) } : { ...t, goal: undefined }).sort(byPos)
+}
+/** A goal's steps, soonest first, with undated ones at the end. */
+export const steps = (ts: Task[], goal: string) => ts.filter(t => t.goal === goal).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : (a.start ?? -1) - (b.start ?? -1) || byPos(a, b))
 export const habits = (items: Items) => all<Habit>(items, 'habit').sort(byPos)
 export const cals = (items: Items) => all<Cal>(items, 'settings').filter(c => c.id.startsWith('cal:'))
 export const tickId = (habit: string, date: string) => `${habit}:${date}`
@@ -42,7 +52,7 @@ export function dayOf(ts: Task[], date: string, today: string) {
   return {
     todo: own.filter(t => !isTimed(t)),
     timed: own.filter(isTimed).sort((a, b) => a.start - b.start || b.len - a.len),
-    carried: date === today ? ts.filter(t => t.date < today && (!t.done || t.done === today)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : byPos(a, b)) : [],
+    carried: date === today ? ts.filter(t => t.date && t.date < today && (!t.done || t.done === today)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : byPos(a, b)) : [],
   }
 }
 

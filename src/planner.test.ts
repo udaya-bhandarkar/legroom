@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, place, range, since, weekOf, type Task } from './model.ts'
+import { columns, dayOf, goals, place, range, since, steps, tasks, weekOf, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
 
@@ -19,6 +19,17 @@ test('a day: unfinished things carry over to today only, and stay for the day on
   eq(dayOf(ts, '2027-01-04', '2027-01-06').todo.length, 3)
   eq(since('2027-01-04', '2027-01-06'), 'from Monday'); eq(since('2026-12-20', '2027-01-06'), 'from 20 Dec')
   eq([weekOf('2027-01-06')[0], weekOf('2027-01-10')[6]], ['2027-01-04', '2027-01-10'])
+})
+test('goals: steps take the goal colour, sort by day, and undated ones never land on a day', () => {
+  const item = (id: string, kind: Item['kind'], data: object, deleted = false): Item => ({ id, kind, data: { title: id, pos: 0, ...data }, deleted, at: 1 })
+  const items = Object.fromEntries([item('g', 'goal', { group: 'run' }), item('old', 'goal', { group: 'es' }, true), item('over', 'goal', { group: 'me', done: '2027-01-01', pos: -1 }),
+    item('some', 'task', { date: '', goal: 'g' }), item('late', 'task', { date: '2027-01-10', goal: 'g', group: 'work' }), item('soon', 'task', { date: '2027-01-04', goal: 'g' }), item('lost', 'task', { date: '2027-01-06', goal: 'old', group: 'es' })].map(i => [i.id, i]))
+  const ts = tasks(items)
+  eq(goals(items).map(g => g.id), ['g', 'over'])
+  eq(steps(ts, 'g').map(t => [t.id, t.group]), [['soon', 'run'], ['late', 'run'], ['some', 'run']])
+  eq(ts.find(t => t.id === 'lost')!.goal, undefined)
+  const d = dayOf(ts, '2027-01-06', '2027-01-06')
+  eq([d.todo, d.carried].map(l => l.map(t => t.id)), [['lost'], ['soon']])
 })
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])
