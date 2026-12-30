@@ -44,7 +44,7 @@ begin
       values (me, c->>'id', c->>'kind', c->'data', coalesce((c->>'deleted')::boolean, false), least((c->>'at')::bigint, clock), nextval('public.planner_rev'))
       on conflict (user_id, id) do update
         set kind = excluded.kind, data = excluded.data, deleted = excluded.deleted, at = excluded.at, rev = excluded.rev
-        where excluded.at > p.at;
+        where excluded.at >= p.at; -- on a tie, the later arrival wins
     return query select p.id, p.kind, p.data, p.deleted, p.at, p.rev from public.planner_items p where p.user_id = me and p.id = c->>'id';
   end loop;
 
