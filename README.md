@@ -18,7 +18,9 @@ npm run dev
 
 `npm test` runs the checks, including the database rules on a local copy of Postgres. `.env.local` needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`, the same values as Headroom.
 
-## Before signing in works
+## Supabase setup
 
-1. Run `supabase/migrations/20261230200000_planner.sql` in the Supabase project. It adds the planner's own table and leaves Headroom's alone.
-2. Allow the app's address under Authentication, URL Configuration, Redirect URLs.
+Done on 30 December 2026 in Headroom's project:
+
+1. Ran `supabase/migrations/20261230200000_planner.sql`. It adds the planner's own table and leaves Headroom's alone.
+2. Allowed `http://localhost:5210/` under Authentication, URL Configuration, Redirect URLs. A hosted address needs adding there too.
