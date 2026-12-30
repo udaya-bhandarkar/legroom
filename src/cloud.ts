@@ -1,0 +1,108 @@
+// Signs in with the same account as Headroom, keeps devices in step, and reads Headroom's bills.
+import { useSyncExternalStore } from 'react'
+import { createClient, type User } from '@supabase/supabase-js'
+import type { Row as MoneyRow } from './money.ts'
+import { disk, hooks } from './store.ts'
+import { empty, sync, type Api, type Item, type Row } from './sync.ts'
+
+const back = /[?#&](code|error)=/.test(location.href)
+const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce' } })
+if (back) sb.auth.initialize().then(({ error }) => { history.replaceState(null, '', location.pathname); if (error) say({ note: "Sign-in didn't finish. Please try again." }) })
+
+type Kind = 'off' | 'syncing' | 'synced' | 'offline' | 'problem' | 'other'
+export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[] }
+const MONEY = 'planner-money'
+const kept = (): MoneyRow[] => { try { return JSON.parse(localStorage.getItem(MONEY) ?? '[]') } catch { return [] } }
+let now: Cloud = { kind: 'off', email: '', note: '', money: kept() }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
+const seers = new Set<() => void>()
+const say = (n: Partial<Cloud>) => { now = { ...now, ...n }; seers.forEach(f => f()) }
+export const useCloud = () => useSyncExternalStore(f => { seers.add(f); return () => { seers.delete(f) } }, () => now)
+
+/** Talks to the server as one person, and refuses if someone else has signed in since. */
+async function call<T>(me: string, f: () => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null; status: number }>): Promise<T> {
+  const { data: { session } } = await sb.auth.getSession()
+  if (session?.user.id !== me) throw Object.assign(Error('signed out'), { status: session ? 401 : 0 })
+  const { data, error, status } = await f()
+  if (error) throw Object.assign(Error(error.message), { status, code: error.code })
+  return data as T
+}
+const apiFor = (me: string): Api => ({
+  pull: (after, limit) => call<Row[]>(me, () => sb.from('planner_items').select('id,kind,data,deleted,at,rev').gt('rev', after).order('rev').limit(limit)),
+  push: (changes: Item[]) => call<Row[]>(me, () => sb.rpc('planner_push', { changes })),
+})
+const alone = <T,>(f: () => Promise<T>) => navigator.locks.request('planner-sync', f) as Promise<T>
+
+async function money(me: string) {
+  const rows = await call<MoneyRow[]>(me, () => sb.from('records').select('kind,id,data').in('kind', ['rec', 'cat', 'settings']).eq('deleted', false))
+  localStorage.setItem(MONEY, JSON.stringify(rows)); say({ money: rows })
+}
+
+function trouble(e: unknown): Partial<Cloud> {
+  const { status, code, message } = e as { status?: number; code?: string; message?: string }
+  if (!navigator.onLine || status === 0 || (status ?? 0) >= 500) return { kind: 'offline' }
+  console.error('Sync failed', code, message)
+  return { kind: 'problem', note: status === 401 ? 'Your sign-in has expired. Sign in again.' : code === '54000' ? 'Your planner has reached its size limit.' : "Your account couldn't be updated. Everything is still saved here." }
+}
+async function run() {
+  if (!user) return
+  if (busy) { again = true; return }
+  busy = true
+  const me = user
+  try {
+    do {
+      again = false
+      say({ kind: 'syncing', note: '' })
+      const mine = await alone(async () => {
+        const owner = disk.read().user
+        if (owner && owner !== me) return false
+        if (!owner) disk.update(l => ({ ...l, user: me }))
+        await sync(apiFor(me), disk)
+        return true
+      })
+      if (me === user) say(mine ? { kind: 'synced' } : { kind: 'other', note: 'The planner in this browser belongs to a different account.' })
+    } while (again && me === user)
+    // Bills are extra: if they can't be read, the last known ones stay.
+    await money(me).catch(e => console.error('Headroom bills', e))
+  } catch (e) { if (me === user) say(trouble(e)) }
+  busy = false
+  if (user && me !== user) run()
+}
+const soon = (ms = 600) => { if (user) { clearTimeout(timer); timer = setTimeout(run, ms) } }
+hooks.saved = () => soon()
+
+function setUser(u: User | null) {
+  const id = u?.id ?? ''
+  if (id === user) return
+  stop(); user = id
+  say({ email: u?.email ?? '', kind: id ? 'syncing' : 'off' })
+  if (!id) return
+  const nudge = () => soon(150), wake = () => { if (document.visibilityState === 'visible') nudge() }, lost = () => say({ kind: 'offline' })
+  const ch = sb.channel('planner').on('postgres_changes', { event: '*', schema: 'public', table: 'planner_items', filter: `user_id=eq.${id}` }, nudge).subscribe()
+  const every = setInterval(wake, 60000)
+  addEventListener('online', nudge); addEventListener('offline', lost); document.addEventListener('visibilitychange', wake)
+  stop = () => { clearInterval(every); clearTimeout(timer); sb.removeChannel(ch); removeEventListener('online', nudge); removeEventListener('offline', lost); document.removeEventListener('visibilitychange', wake) }
+  run()
+}
+// Deferred, because the auth client must not be called again from inside this callback.
+sb.auth.onAuthStateChange((_, session) => { setTimeout(() => setUser(session?.user ?? null)) })
+
+export async function signIn() {
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } })
+  if (error) say({ note: "Google sign-in couldn't start. Please try again." })
+}
+/** Signs out and clears this browser, but only once everything here is safely in the account. */
+export async function signOut() {
+  const me = user
+  try {
+    await alone(async () => {
+      const mine = disk.read().user === me
+      if (mine) await sync(apiFor(me), disk)
+      if (mine && disk.read().unsent.length) throw Error('unsent')
+      await sb.auth.signOut({ scope: 'local' })
+      setUser(null)
+      if (mine) disk.update(empty)
+      localStorage.removeItem(MONEY)
+      say({ money: [], note: '' })
+    })
+  } catch { say({ note: "Not signed out, because your latest changes haven't reached your account yet." }) }
+}

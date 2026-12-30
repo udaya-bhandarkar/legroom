@@ -26,9 +26,14 @@ Diary layout: two facing pages, a big date, tabs down the side. White pages and 
 
 Calendar links and passwords are secrets: keep them on the server, never in the page or this repo.
 
+## Settled on 30 December 2026
+
+- The name is Legroom.
+- It shares Headroom's Supabase project, in its own table.
+- The calendar to connect is Google Calendar.
+- An unfinished thing carries over whether or not it had a time. Ticking it stops that, so things on the hours have a tick circle too.
+
 ## Still open
 
-- Name: Legroom, Forenoon, Weekling or another.
-- Whether to share Headroom's Supabase project. It adds new tables there and leaves Headroom's own alone.
-- Which calendars the user has.
 - Whether to keep the shopping list, and both Meals and Study.
+- Where the app is hosted, and at what address.
