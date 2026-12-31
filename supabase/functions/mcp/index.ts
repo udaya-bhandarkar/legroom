@@ -74,7 +74,7 @@ async function see(db: Db, a: Args, now: number) {
   const today = wall(now).date, from = a.from === undefined ? today : day(a.from, 'from'), to = a.to === undefined ? from : day(a.to, 'to')
   if (to < from || idx(to) - idx(from) > 30) wrong('Ask for between 1 and 31 days.')
   const items = await load(db), ts = tasks(items, from < today ? from : today, to), out = [`Today is ${long(today)}, ${clock(wall(now).minute)} in the UK.`]
-  const bills = due(await db.money(from, from), from, to), hs = habits(items), gs = goals(items)
+  const bills = due(await db.money(from, to), from, to), hs = habits(items), gs = goals(items)
   for (let d = from; d <= to; d = shift(d, 1)) {
     const p = dayOf(ts, d, today), b = bills.filter(x => x.date === d), kept = hs.filter(h => { const i = items[tickId(h.id, d)]; return i && !i.deleted })
     out.push(`\n${long(d)}`, ...p.timed.map(line), ...p.todo.map(line), ...p.carried.map(t => `${line(t)} carried over from ${t.date}`),

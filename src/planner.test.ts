@@ -91,6 +91,10 @@ test('money: Headroom dates and amounts', () => {
     { kind: 'rec', id: 'w', data: { name: 'Ended', amount: 100, cat: 'other', freq: 'weekly', start: '2027-01-01', end: '2027-01-20' } }]
   eq(due(rows, '2027-02-25', '2027-02-28').map(d => [d.name, d.date, d.amount, d.pay]), [['Pay', '2027-02-26', '£2,100.50', true], ['Broadband', '2027-02-28', '£32', false]])
   eq(due([], '2027-01-01', '2027-02-01'), [])
+  // Entries Headroom has made: October's pay was deleted, November's changed, and lunch doesn't repeat.
+  const made: Money[] = [...rows.slice(0, 2), { kind: 'rec', id: 'p', data: { ...rows[3].data, through: '2026-12-01' } },
+    { kind: 'tx', id: 'p:2026-11-30', data: { rec: 'p', note: 'Pay', date: '2026-11-27', amount: 200000, cat: 'salary' } }, { kind: 'tx', id: 'l', data: { note: 'Lunch', date: '2026-11-27', amount: 900, cat: 'eating' } }]
+  eq(due(made, '2026-10-01', '2026-12-31').map(d => [d.date, d.amount]), [['2026-11-27', '£2,000'], ['2026-12-31', '£2,100.50']])
 })
 
 const A = '00000000-0000-0000-0000-00000000000a', B = '00000000-0000-0000-0000-00000000000b'

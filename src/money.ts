@@ -1,7 +1,7 @@
 // Bills and paydays from Headroom, read only. The date rules match Headroom's engine.ts.
 import { idx, iso } from './model.ts'
 
-type Rec = { name: string; amount: number; cat: string; freq: string; last?: true; start: string; end?: string }
+type Rec = { name: string; amount: number; cat: string; freq: string; last?: true; start: string; end?: string; through?: string }
 export type Row = { kind: string; id: string; data: Record<string, unknown> }
 export type Due = { id: string; name: string; date: string; amount: string; pay: boolean }
 
@@ -28,13 +28,17 @@ function dates(r: Rec, from: string, to: string): string[] {
     out.push(r.last ? lastWorkday(m) : iso(first(m) + Math.min(+r.start.slice(8), first(m + 1) - first(m)) - 1))
   return out.filter(d => d >= r.start && d >= from && d <= last)
 }
-/** What falls due from one date to another, soonest first. */
+/** What falls due from one date to another, soonest first. Up to `through`, Headroom has already made the entries, so those are
+ *  shown as they stand: one that was deleted there is gone here, and one that was changed shows the change. */
 export function due(rows: Row[], from: string, to: string): Due[] {
   const currency = String(rows.find(r => r.kind === 'settings')?.data.currency ?? 'GBP')
   const f = new Intl.NumberFormat('en-GB', { style: 'currency', currency }), unit = 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2)
   const income = new Set(rows.filter(r => r.kind === 'cat' && r.data.kind === 'income').map(r => r.id))
-  return rows.filter(r => r.kind === 'rec').flatMap(({ id, data }) => {
+  const one = (id: string, name: string, date: string, amount: number, cat: string): Due => ({ id, name, date, amount: f.format(amount / unit).replace(/\.0+$/, ''), pay: income.has(cat) })
+  return rows.flatMap(({ kind, id, data }) => {
+    if (kind === 'tx') { const t = data as { rec?: string; note: string; date: string; amount: number; cat: string }; return t.rec && t.date >= from && t.date <= to ? [one(id, t.note, t.date, t.amount, t.cat)] : [] }
+    if (kind !== 'rec') return []
     const r = data as unknown as Rec
-    return dates(r, from, to).map(date => ({ id: `${id}:${date}`, name: r.name, date, amount: f.format(r.amount / unit).replace(/\.0+$/, ''), pay: income.has(r.cat) }))
+    return dates(r, from, to).filter(d => d > (r.through ?? '')).map(d => one(`${id}:${d}`, r.name, d, r.amount, r.cat))
   }).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
 }

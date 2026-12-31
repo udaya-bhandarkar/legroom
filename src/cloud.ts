@@ -56,7 +56,10 @@ const apiFor = (me: string): Api => ({
 const alone = <T,>(f: () => Promise<T>) => navigator.locks.request('planner-sync', f) as Promise<T>
 
 async function money(me: string) {
-  const rows = await call<MoneyRow[]>(me, () => sb.from('records').select('kind,id,data').in('kind', ['rec', 'cat', 'settings']).eq('deleted', false))
+  const read = () => sb.from('records').select('kind,id,data').eq('deleted', false)
+  // Repeating things, and the newest entries they have made.
+  const rows = (await Promise.all([call<MoneyRow[]>(me, () => read().in('kind', ['rec', 'cat', 'settings'])),
+    call<MoneyRow[]>(me, () => read().eq('kind', 'tx').not('data->>rec', 'is', null).order('data->>date', { ascending: false }).limit(1000))])).flat()
   localStorage.setItem(MONEY, JSON.stringify(rows)); say({ money: rows })
 }
 
