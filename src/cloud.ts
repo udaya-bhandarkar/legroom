@@ -84,10 +84,14 @@ export async function removeCalendar({ id, ...data }: Cal): Promise<string> {
 }
 
 // Reminders reach this device even when Legroom is closed. The server only holds the ones coming up.
-const subscribed = async () => (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription()
-const tell = (me: string, s: PushSubscription) => { const { endpoint, keys } = s.toJSON(); return call(me, () => sb.rpc('planner_device', { endpoint, p256dh: keys!.p256dh, auth: keys!.auth })) }
+const RING = 'planner-ring', canRing = () => 'PushManager' in window && 'serviceWorker' in navigator
+type Ring = { user: string; key: string; endpoint: string }
+const wasRing = () => JSON.parse(localStorage.getItem(RING) ?? 'null') as Ring | null
+const subscribed = async () => canRing() ? (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null
+const forget = (me: string, endpoint: string) => call(me, () => sb.rpc('planner_forget_device', { endpoint })).catch(() => {})
 /** Just after a browser opens, its message service can leave the first request unanswered, so this asks again. */
 async function subscribe(applicationServerKey: string) {
+  await navigator.serviceWorker.register('./sw.js')
   const { pushManager } = await navigator.serviceWorker.ready
   for (let left = 4; ; left--) {
     const s = await Promise.race([pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }), new Promise<null>(r => setTimeout(r, 8000, null))])
@@ -95,28 +99,46 @@ async function subscribe(applicationServerKey: string) {
     if (left === 1) throw Error("The browser's message service didn't answer.")
   }
 }
+let told = ''
+/** Keeps the server's record of this device right. Browsers replace or drop a registration without saying so, and the old one then stops working.
+ *  One tab at a time, because two asking together leave one of them with a dead registration. */
+const keepRing = (me: string, key?: string) => navigator.locks.request(RING, async () => {
+  const was = wasRing(), again = key ?? (was?.user === me ? was.key : undefined)
+  const s = Notification.permission !== 'granted' ? null : await subscribed() ?? (again ? await subscribe(again) : null)
+  if (me !== user) return
+  if (s && s.endpoint !== told) {
+    const { endpoint, keys } = s.toJSON()
+    await call(me, () => sb.rpc('planner_device', { endpoint, p256dh: keys!.p256dh, auth: keys!.auth }))
+    if (was && was.endpoint !== s.endpoint) await forget(me, was.endpoint)
+    told = s.endpoint
+    const k = again ?? btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey!))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    localStorage.setItem(RING, JSON.stringify({ user: me, key: k, endpoint: s.endpoint } satisfies Ring))
+  }
+  if (!!s !== now.ring) say({ ring: !!s })
+})
 /** Turns reminders on here. Returns what to tell the person if it couldn't. */
 export async function ringOn(): Promise<string> {
   const me = user
   if (!me) return 'Sign in first.'
-  if (!('PushManager' in window)) return /iPhone|iPad/.test(navigator.userAgent) ? 'Add Legroom to your Home Screen first: tap Share, then Add to Home Screen. Then turn this on there.' : "This browser can't show reminders."
-  if (await Notification.requestPermission() !== 'granted') return "Notifications are blocked for Legroom. Allow them in your browser's settings, then try again."
+  if (!canRing()) return /iPhone|iPad/.test(navigator.userAgent) ? 'Add Legroom to your Home Screen first: tap Share, then Add to Home Screen. Then turn this on there.' : "This browser can't show reminders."
+  if (await Notification.requestPermission() !== 'granted') return "Notifications are blocked for Legroom. Click the icon to the left of the web address, allow notifications, then try again."
   try {
     const { data, error } = await sb.functions.invoke('remind', { body: {} })
     if (error) throw error
-    await navigator.serviceWorker.register('./sw.js')
-    await tell(me, await subscribe(data.key)); say({ ring: true }); return ''
+    await keepRing(me, data.key); return ''
   } catch (e) {
     console.error('Reminders', e)
     // Brave refuses with an AbortError until this setting is on. It is off to begin with.
     return 'brave' in navigator && (e as Error).name === 'AbortError' ? 'Brave is blocking this. Open brave://settings/privacy, turn on "Use Google services for push messaging", then quit and reopen Brave.' : `Reminders couldn't be turned on. ${(e as Error).message ?? ''}`
   }
 }
-export async function ringOff() {
-  const s = await subscribed()
-  if (s) { await call(user, () => sb.rpc('planner_forget_device', { endpoint: s.endpoint })).catch(() => {}); await s.unsubscribe() }
+export const ringOff = () => navigator.locks.request(RING, async () => {
+  const s = await subscribed(), was = wasRing()
+  localStorage.removeItem(RING); told = ''
+  for (const e of new Set([s?.endpoint, was?.endpoint])) if (e) await forget(user, e)
+  await s?.unsubscribe()
   say({ ring: false })
-}
+})
 let left = ''
 async function remind(me: string) {
   const list = reminders(disk.read().items), key = me + JSON.stringify(list)
@@ -150,6 +172,7 @@ async function run() {
     } while (again && me === user)
     // Bills are extra: if they can't be read, the last known ones stay.
     await money(me).catch(e => console.error('Headroom bills', e))
+    if (canRing()) keepRing(me).catch(e => console.error('Reminders', e))
     if (disk.read().user === me) await remind(me).catch(e => console.error('Reminders', e))
     await calendars(me)
   } catch (e) { if (me === user) say(trouble(e)) }
@@ -162,10 +185,9 @@ hooks.saved = () => soon()
 function setUser(u: User | null) {
   const id = u?.id ?? ''
   if (id === user) return
-  stop(); user = id
+  stop(); user = id; told = ''
   say({ email: u?.email ?? '', kind: id ? 'syncing' : 'off' })
   if (!id) return
-  subscribed().then(async s => { if (s) { await tell(id, s); say({ ring: true }) } }).catch(e => console.error('Reminders', e))
   const nudge = () => soon(150), wake = () => { if (document.visibilityState === 'visible') nudge() }, lost = () => say({ kind: 'offline' })
   const ch = sb.channel('planner').on('postgres_changes', { event: '*', schema: 'public', table: 'planner_items', filter: `user_id=eq.${id}` }, nudge).subscribe()
   const every = setInterval(wake, 60000)
