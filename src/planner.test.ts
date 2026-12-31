@@ -112,6 +112,7 @@ before(async () => {
     create schema cron; create table cron.job_run_details (end_time timestamptz); create function cron.schedule(text, text, text) returns bigint language sql as 'select 1::bigint';
     insert into auth.users values ('${A}'), ('${B}');`)
   await db.exec(readFileSync(new URL('../supabase/migrations/20261230200000_planner.sql', import.meta.url), 'utf8'))
+  await db.exec(readFileSync(new URL('./headroom.test.sql', import.meta.url), 'utf8'))
   // Supabase's web-fetching extension isn't in the local Postgres, so the stand-ins above take its place.
   await db.exec(readFileSync(new URL('../supabase/migrations/20261230230000_planner_calendars.sql', import.meta.url), 'utf8').replace(/^create extension.*$/m, ''))
   await db.exec(readFileSync(new URL('../supabase/migrations/20261231000000_planner_reminders.sql', import.meta.url), 'utf8').replace(/^create extension.*$/m, ''))
@@ -216,12 +217,13 @@ test('reminders: kept privately, sent once when due, only to that person', async
 
 const NOW = Date.now(), UK = (n: number) => new Date(NOW + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
 /** Claude, talking to a real copy of the planner's database as one person. */
-function claude(uid: string, money: Awaited<ReturnType<Db['money']>> = []) {
+function claude(uid: string, money?: Awaited<ReturnType<Db['money']>>) {
   const spent: unknown[] = []
   const link: Db = {
     planner: async after => nums(await as<Row>(uid, 'select id, kind, data, deleted, at, rev from planner_items where rev > $1 order by rev limit 500', [after])),
     push: c => as(uid, 'select * from planner_push($1::jsonb)', [JSON.stringify(c)]), remind: l => as(uid, 'select planner_remind($1::jsonb)', [JSON.stringify(l)]),
-    money: async () => money, spend: async c => { spent.push(...c) },
+    money: async () => money ?? [], saving: async after => (await as<Money & { rev: number }>(uid, `select kind, id, data, rev from records where not deleted and kind in ('settings', 'goal', 'save') and rev > $1 order by rev limit 2`, [after])).map(r => ({ ...r, rev: Number(r.rev) })),
+    spend: async c => { spent.push(...c); if (!money) await as(uid, 'select * from push($1::jsonb)', [JSON.stringify(c)]) },
   }
   const use = async (name: string, args: object) => { const r = await answer({ id: 1, method: 'tools/call', params: { name, arguments: args } }, link) as any; return { text: r.result.content[0].text as string, bad: !!r.result.isError } }
   return { use, spent, id: async (title: string, args = {}) => new RegExp(`${title}.*\\{id: ([^}]+)\\}`).exec((await use('planner_see', args)).text)?.[1] ?? '' }
@@ -269,6 +271,35 @@ test('claude: money goes in as pence under a real category', async () => {
   for (const x of [{ amount: 0 }, { amount: -5 }, { amount: 1.234 }, { amount: '5' }, { category: 'Food' }, { date: UK(1) }]) assert.ok((await c.use('money_add', { entries: [{ amount: 1, category: 'Groceries', ...x }] })).bad, JSON.stringify(x))
   assert.equal(c.spent.length, 2); assert.match((await c.use('money_see', {})).text, /Groceries: £12\.50[^]*Tesco £12\.50/)
 })
+test('claude: savings goals use Headroom\'s own rules, and stay with their owner', async () => {
+  const push = (u: string, c: object[]) => as(u, 'select * from push($1::jsonb)', [JSON.stringify(c)]), settings = { kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: UK(-60) }, base: null }
+  assert.match((await claude(A).use('savings_see', {})).text, /not been set up/)
+  await push(A, [settings]); await push(B, [settings])
+  const a = claude(A), b = claude(B), read = async (kind: string) => (await as<{ data: any }>(A, 'select data from records where kind = $1 and not deleted order by rev', [kind])).map(r => r.data)
+  assert.match((await a.use('savings_see', {})).text, /no savings goals/)
+  const made = await a.use('savings_add', { name: ' Trip ', target: 1200.5, saved: 100, date: UK(200) }); assert.ok(!made.bad, made.text)
+  eq(await read('goal'), [{ name: 'Trip', target: 120050, initial: 10000, start: UK(0), due: UK(200) }])
+  await a.use('savings_add', { name: 'Laptop', target: 900, date: UK(90) })
+  const seen = (await a.use('savings_see', {})).text, id = /Trip.*\{id: ([^}]+)\}/.exec(seen)![1]
+  assert.match(seen, new RegExp(`Laptop: £0\\.00 saved of £900\\.00, by ${UK(90)} .*\\n- Trip: £100\\.00 saved of £1,200\\.50, by ${UK(200)} `))
+  // Only what is given changes.
+  await a.use('savings_change', { id, name: 'Japan' }); eq((await read('goal')).find(g => g.name === 'Japan'), { name: 'Japan', target: 120050, initial: 10000, start: UK(0), due: UK(200) })
+  await a.use('savings_change', { id, target: 1500, date: UK(300) }); eq((await read('goal')).find(g => g.name === 'Japan'), { name: 'Japan', target: 150000, initial: 10000, start: UK(0), due: UK(300) })
+  // A rise is a saving made today. A fall comes off the newest savings, then the start.
+  await push(A, [{ kind: 'save', id: 'old', data: { goal: id, date: UK(-5), amount: 3000 }, base: null }])
+  assert.match((await a.use('savings_change', { id, saved: 180 })).text, /£180\.00 saved[^]*£50\.00 was added/)
+  eq((await read('save')).map(x => [x.goal, x.date, x.amount]), [[id, UK(-5), 3000], [id, UK(0), 5000]])
+  await a.use('savings_change', { id, saved: 120 }); eq((await read('save')).map(x => [x.date, x.amount]), [[UK(-5), 2000]])
+  assert.match((await a.use('savings_change', { id, saved: 40 })).text, /£40\.00 saved/); eq([await read('save'), (await read('goal')).find(g => g.name === 'Japan')!.initial], [[], 4000])
+  const writes = a.spent.length; assert.match((await a.use('savings_change', { id, saved: 40, name: 'Japan' })).text, /Nothing needed/)
+  for (const x of [{}, { name: '' }, { name: 'x'.repeat(81) }, { target: 0 }, { target: '5' }, { target: null }, { saved: -1 }, { saved: 1.234 }, { date: UK(-1) }, { date: '2027-02-30' }, { colour: 'red' }]) assert.ok((await a.use('savings_change', { id, ...x })).bad, JSON.stringify(x))
+  for (const x of [{ name: undefined }, { target: undefined }, { date: undefined }, { saved: -1 }, { date: UK(-1) }]) assert.ok((await a.use('savings_add', { name: 'x', target: 5, date: UK(9), ...x })).bad, JSON.stringify(x))
+  assert.equal(a.spent.length, writes)
+  // Someone else sees none of it, can't change it, and can't write to the table directly.
+  assert.match((await b.use('savings_see', {})).text, /no savings goals/); assert.ok((await b.use('savings_change', { id, name: 'Mine' })).bad); assert.equal(b.spent.length, 0)
+  await push(B, [{ kind: 'goal', id, data: { name: 'Theirs', target: 5, initial: 0, start: UK(0), due: UK(9) }, base: 1 }]); assert.ok((await read('goal')).some(g => g.name === 'Japan'))
+  await assert.rejects(as(A, `update records set data = data`), /permission denied/); await assert.rejects(as('', 'select * from records'), /permission denied/)
+})
 test('claude: UK clock changes, and being sent to sign in', async () => {
   eq([moment('2027-01-10', 600), moment('2027-07-10', 600), moment('2027-03-28', 600)].map(t => new Date(t).toISOString()), ['2027-01-10T10:00:00.000Z', '2027-07-10T09:00:00.000Z', '2027-03-28T09:00:00.000Z'])
   const real = globalThis.fetch, url = 'https://p.supabase.co', ask = (init?: RequestInit, path = '') => handle(new Request(`http://inside/mcp${path}`, init), url, 'k')
@@ -278,7 +309,7 @@ test('claude: UK clock changes, and being sent to sign in', async () => {
     eq((await (await ask({}, '/.well-known/oauth-protected-resource')).json()).authorization_servers, ['https://p.supabase.co/auth/v1'])
     const post = (body: string) => ask({ method: 'POST', headers: { authorization: 'Bearer good' }, body })
     eq((await (await post('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}')).json()).result.protocolVersion, '2025-06-18')
-    eq((await (await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).json()).result.tools.length, 6)
+    eq((await (await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).json()).result.tools.length, 9)
     assert.equal((await post('{"jsonrpc":"2.0","method":"notifications/initialized"}')).status, 202); eq((await (await post('nonsense')).json()).error.code, -32600)
     assert.equal((await ask({ headers: { authorization: 'Bearer good' } })).status, 405)
   } finally { globalThis.fetch = real }
