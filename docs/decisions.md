@@ -35,6 +35,7 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 - An unfinished thing carries over whether or not it had a time. Ticking it stops that, so things on the hours have a tick circle too.
 
 - Online at https://legroom-planner.vercel.app, on Vercel's free plan. Every push to `main` goes live.
+- This repo and Headroom's are public. Names and amounts in tests and pictures are made up; never put real ones in.
 
 ## Logo
 
