@@ -8,6 +8,8 @@ import type { Items } from './sync.ts'
 
 const TABS = [['Day', 'room'], ['Week', 'work'], ['Goals', 'run'], ['Habits', 'me']]
 /** Height of an hour on each page. */
+/** The shortest a thing is drawn on the hours, in pixels, so its name can be read. */
+const LEAST = 16
 const HOUR = { Day: 44, Week: 40, Goals: 44, Habits: 44 }
 type Tab = keyof typeof HOUR
 type Kind = 'task' | 'habit' | 'goal'
@@ -108,8 +110,8 @@ export function App() {
   const blocks = ({ d, timed, booked }: Plan, edge: number, right = 0) => {
     const held = drag?.over === 'hours' ? drag : null, mine = held ? timed.filter(t => t.id !== held.t.id) : timed
     const list = [...mine, ...(held?.date === d ? [{ ...held.t, start: held.start, len: held.len } as Timed] : []), ...booked].sort((a, b) => a.start - b.start || b.len - a.len)
-    return columns(list).map(({ t, col, of }) => {
-      const room = `(100% - ${edge + right}px)`, spot = { top: (t.start / 60 - lo) * PX + 1.5, height: Math.max(16, t.len / 60 * PX - 3), left: `calc(${edge}px + ${room} * ${col / of})`, width: `calc(${room} / ${of} - ${col + 1 < of ? 3 : 0}px)` }
+    return columns(list, LEAST / PX * 60).map(({ t, col, of }) => {
+      const room = `(100% - ${edge + right}px)`, spot = { top: (t.start / 60 - lo) * PX + 1.5, height: Math.max(LEAST, t.len / 60 * PX - 3), left: `calc(${edge}px + ${room} * ${col / of})`, width: `calc(${room} / ${of} - ${col + 1 < of ? 3 : 0}px)` }
       const small = t.len < 30 ? 'short' : '', times = `${clock(t.start)} to ${clock(t.start + t.len)}`
       if ('cal' in t) return <div key={t.id} style={spot} className={`ev ${t.group} ${isPast(d, t.start + t.len) ? 'past' : ''} ${small}`}><button className="name" title={t.title} aria-label={`${t.title}, ${times}`} onClick={() => setMeet(t)}>{t.title}</button></div>
       const moving = held?.t.id === t.id

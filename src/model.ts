@@ -100,8 +100,8 @@ export function reminders(items: Items, now = new Date(), today = localToday(now
   }).sort((a, b) => a.at - b.at).slice(0, 300)
 }
 
-/** Places things that overlap side by side. */
-export function columns<T extends { start: number; len: number }>(list: T[]): { t: T; col: number; of: number }[] {
+/** Places things that overlap side by side. `least` is the shortest length drawn, in minutes, so short things in a row don't cover each other. */
+export function columns<T extends { start: number; len: number }>(list: T[], least = 0): { t: T; col: number; of: number }[] {
   const out: { t: T; col: number; of: number }[] = []
   let group: typeof out = [], ends: number[] = []
   const close = () => { for (const g of group) g.of = ends.length; out.push(...group); group = []; ends = [] }
@@ -109,7 +109,7 @@ export function columns<T extends { start: number; len: number }>(list: T[]): { 
     if (group.length && ends.every(e => e <= t.start)) close()
     let col = ends.findIndex(e => e <= t.start)
     if (col < 0) col = ends.length
-    ends[col] = t.start + t.len
+    ends[col] = t.start + Math.max(least, t.len)
     group.push({ t, col, of: 1 })
   }
   close()

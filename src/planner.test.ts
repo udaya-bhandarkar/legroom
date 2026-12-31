@@ -82,6 +82,8 @@ test('reminders: messages are sealed and signed the standard way', async () => {
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])
   eq(c.map(x => [x.col, x.of]), [[0, 2], [1, 2], [0, 2], [0, 1]])
+  const short = [{ start: 0, len: 15 }, { start: 15, len: 15 }, { start: 45, len: 15 }]
+  eq([columns(short), columns(short, 22)].map(l => l.map(x => [x.col, x.of])), [[[0, 1], [0, 1], [0, 1]], [[0, 2], [1, 2], [0, 1]]])
   eq([place(-20, 60), place(1439, 60), place(607, 60)], [0, 1380, 600])
   eq([range([]), range([{ start: 390, len: 30 }, { start: 1380, len: 60 }])], [[8, 22], [6, 24]])
 })
