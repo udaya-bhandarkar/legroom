@@ -1,4 +1,8 @@
 {
-  "rewrites": [{ "source": "/connect", "destination": "/index.html" }],
-  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }]
+  "rewrites": [
+    {"source": "/connect", "destination": "/index.html"},
+    {"source": "/mcp", "destination": "https://zfxzeltbqkrxjrjlnnso.supabase.co/functions/v1/mcp"},
+    {"source": "/mcp/:path*", "destination": "https://zfxzeltbqkrxjrjlnnso.supabase.co/functions/v1/mcp/:path*"}
+  ],
+  "headers": [{"source": "/(.*)", "headers": [{"key": "X-Frame-Options", "value": "DENY"}]}]
 }

@@ -45,6 +45,8 @@ Built like Headroom's: a white body part, an amber bar, and the gap between them
 One connector for both apps, because Claude's free plan allows one. It is the Edge Function `supabase/functions/mcp`, it uses Legroom's own rules from `src/model.ts`, and Headroom's code is untouched.
 
 - Sign-in is Supabase's OAuth server with the person's existing Google account. The approval box is in Legroom at `/connect`. No open registration: Claude is added by hand as the only app, as a public client with no secret, returning to `https://claude.ai/api/mcp/auth_callback`.
+- Claude reaches the connector at `https://legroom-planner.vercel.app/mcp`; `vercel.json` passes it on to the function, so Claude shows Legroom's name and not the Supabase project code.
+- Google sign-in goes straight from each app to Google and back (an ID token with a nonce), so Google shows the app's address. A new address must be added to the Google Cloud client first. Supabase's own sign-in page would need a paid plan to rename.
 - The function checks every request itself, so Verify JWT is off for it. Everything it reads and writes goes through the person's own sign-in and the usual database rules.
 - Headroom entries can be added but not changed or deleted, because Headroom keeps no copy of what is deleted.
 - Dates and times are UK ones.

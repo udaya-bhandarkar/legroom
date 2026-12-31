@@ -223,9 +223,11 @@ export async function answer(m: { id?: unknown; method?: string; params?: Args }
   }
 }
 
+/** Where Claude reaches this. vercel.json passes it on to the function. */
+const HOME = 'https://legroom-planner.vercel.app/mcp'
 /** Handles a web request. `url` is the Supabase project and `key` its public key. */
 export async function handle(req: Request, url: string, key: string): Promise<Response> {
-  const me = `${url}/functions/v1/mcp`, about = `${me}/.well-known/oauth-protected-resource`, json = (body: unknown, status = 200, headers = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
+  const me = HOME, about = `${me}/.well-known/oauth-protected-resource`, json = (body: unknown, status = 200, headers = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
   if (req.method === 'GET' && new URL(req.url).pathname.endsWith('/.well-known/oauth-protected-resource')) return json({ resource: me, authorization_servers: [`${url}/auth/v1`], scopes_supported: ['email'], bearer_methods_supported: ['header'], resource_name: 'Legroom and Headroom' })
   const authorization = req.headers.get('authorization') ?? '', headers = { apikey: key, authorization, 'content-type': 'application/json' }
   const who = /^Bearer \S+$/i.test(authorization) ? await fetch(`${url}/auth/v1/user`, { headers }) : null

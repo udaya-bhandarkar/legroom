@@ -270,7 +270,7 @@ test('claude: UK clock changes, and being sent to sign in', async () => {
   const real = globalThis.fetch, url = 'https://p.supabase.co', ask = (init?: RequestInit, path = '') => handle(new Request(`http://inside/mcp${path}`, init), url, 'k')
   globalThis.fetch = async (_, o) => new Response('{}', { status: new Headers(o?.headers).get('authorization') === 'Bearer good' ? 200 : 403 })
   try {
-    for (const authorization of ['', 'Bearer bad']) { const r = await ask({ method: 'POST', headers: { authorization }, body: '{}' }); assert.equal(r.status, 401); assert.match(r.headers.get('www-authenticate')!, /resource_metadata="https:\/\/p\.supabase\.co\/functions\/v1\/mcp\/\.well-known\/oauth-protected-resource"/) }
+    for (const authorization of ['', 'Bearer bad']) { const r = await ask({ method: 'POST', headers: { authorization }, body: '{}' }); assert.equal(r.status, 401); assert.match(r.headers.get('www-authenticate')!, /resource_metadata="https:\/\/legroom-planner\.vercel\.app\/mcp\/\.well-known\/oauth-protected-resource"/) }
     eq((await (await ask({}, '/.well-known/oauth-protected-resource')).json()).authorization_servers, ['https://p.supabase.co/auth/v1'])
     const post = (body: string) => ask({ method: 'POST', headers: { authorization: 'Bearer good' }, body })
     eq((await (await post('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}')).json()).result.protocolVersion, '2025-06-18')

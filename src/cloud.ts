@@ -10,9 +10,27 @@ import { empty, sync, type Api, type Item, type Row } from './sync.ts'
 // Claude sends people here to ask if it may connect. Kept aside, because signing in with Google first would lose it.
 const ASK = 'planner-connect', asked = new URLSearchParams(location.search).get('authorization_id')
 if (asked) { sessionStorage.setItem(ASK, asked); history.replaceState(null, '', '/') }
-const back = /[?#&](code|error)=/.test(location.href)
+const reply = new URLSearchParams(location.hash.slice(1)), back = reply.has('id_token') || reply.has('error')
+if (back) history.replaceState(null, '', location.pathname)
 const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce' } })
-if (back) sb.auth.initialize().then(({ error }) => { history.replaceState(null, '', location.pathname); if (error) say({ note: "Sign-in didn't finish. Please try again." }) })
+/** Goes to Google and comes straight back here, so its page names this site and not the storage behind it. The token that
+ *  comes back only works with the secret kept in this browser. Both addresses must be listed for this client in Google Cloud. */
+const GOOGLE = '746298057930-0377aqp5f4pq5bj2k4f0rbr5q1ik3jho.apps.googleusercontent.com', SECRET = 'planner-google'
+async function toGoogle() {
+  const secret = crypto.randomUUID() + crypto.randomUUID(), hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))
+  localStorage.setItem(SECRET, secret)
+  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: GOOGLE, redirect_uri: `${location.origin}/`, response_type: 'id_token', scope: 'openid email profile', nonce: [...hash].map(b => b.toString(16).padStart(2, '0')).join(''), prompt: 'select_account' })}`)
+}
+/** Finishes signing in. Resolves to whether it worked. */
+async function fromGoogle(token: string | null) {
+  const nonce = localStorage.getItem(SECRET)
+  localStorage.removeItem(SECRET)
+  if (!token || !nonce) return false
+  const { error } = await sb.auth.signInWithIdToken({ provider: 'google', token, nonce })
+  if (error) console.error('Sign-in', error)
+  return !error
+}
+if (back) fromGoogle(reply.get('id_token')).catch(() => false).then(ok => { if (!ok) say({ note: "Sign-in didn't finish. Please try again." }) })
 
 type Kind = 'off' | 'syncing' | 'synced' | 'offline' | 'problem' | 'other'
 export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[]; calendars: Record<string, Calendar>; calFail: string[]; ring: boolean }
@@ -218,8 +236,7 @@ export async function letIn(yes: boolean) {
   stopAsking()
 }
 export async function signIn() {
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } })
-  if (error) say({ note: "Google sign-in couldn't start. Please try again." })
+  await toGoogle().catch(() => say({ note: "Google sign-in couldn't start. Please try again." }))
 }
 /** Signs out and clears this browser, but only once everything here is safely in the account. */
 export async function signOut() {
