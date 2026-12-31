@@ -44,4 +44,4 @@ For reminders:
 
 Each device works out its own reminders for the next 30 days and leaves the list on the server, so Legroom has to be opened at least once a month. The function makes its own signing key the first time it runs; nobody needs to see it.
 
-The `mcp` function lets Claude see and add things in both apps. Its savings goal sums come from Headroom's `src/goals.ts`, so the Headroom project must sit beside this one as `../ledger-2027`. Deploying packs that file in: deploy the function again after changing it.
+The `mcp` function lets Claude see and add things in both apps. Its sums come from Headroom's `src/engine.ts`, `src/goals.ts` and `src/sync.ts`, so the Headroom project must sit beside this one as `../ledger-2027`. Deploying packs those files in: deploy the function again after changing them.

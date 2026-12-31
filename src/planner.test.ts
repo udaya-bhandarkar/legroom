@@ -217,15 +217,15 @@ test('reminders: kept privately, sent once when due, only to that person', async
 
 const NOW = Date.now(), UK = (n: number) => new Date(NOW + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
 /** Claude, talking to a real copy of the planner's database as one person. */
-function claude(uid: string, money?: Awaited<ReturnType<Db['money']>>) {
+function claude(uid: string, money?: Awaited<ReturnType<Db['money']>>, now?: string) {
   const spent: unknown[] = []
   const link: Db = {
     planner: async after => nums(await as<Row>(uid, 'select id, kind, data, deleted, at, rev from planner_items where rev > $1 order by rev limit 500', [after])),
     push: c => as(uid, 'select * from planner_push($1::jsonb)', [JSON.stringify(c)]), remind: l => as(uid, 'select planner_remind($1::jsonb)', [JSON.stringify(l)]),
-    money: async () => money ?? [], saving: async after => (await as<Money & { rev: number }>(uid, `select kind, id, data, rev from records where not deleted and kind in ('settings', 'goal', 'save') and rev > $1 order by rev limit 2`, [after])).map(r => ({ ...r, rev: Number(r.rev) })),
+    money: async (from, to) => (money ?? []).filter(r => ['settings', 'cat', 'rec'].includes(r.kind) || r.kind === 'tx' && String(r.data.date) >= from && String(r.data.date) <= to), saving: async after => money ? after ? [] : money.filter(r => ['settings', 'goal', 'save'].includes(r.kind)).map(r => ({ ...r, rev: 1 })) : (await as<Money & { rev: number }>(uid, `select kind, id, data, rev from records where not deleted and kind in ('settings', 'goal', 'save') and rev > $1 order by rev limit 2`, [after])).map(r => ({ ...r, rev: Number(r.rev) })),
     spend: async c => { spent.push(...c); if (!money) await as(uid, 'select * from push($1::jsonb)', [JSON.stringify(c)]) },
   }
-  const use = async (name: string, args: object) => { const r = await answer({ id: 1, method: 'tools/call', params: { name, arguments: args } }, link) as any; return { text: r.result.content[0].text as string, bad: !!r.result.isError } }
+  const use = async (name: string, args: object) => { const r = await answer({ id: 1, method: 'tools/call', params: { name, arguments: args } }, link, now ? Date.parse(`${now}T12:00Z`) : undefined) as any; return { text: r.result.content[0].text as string, bad: !!r.result.isError } }
   return { use, spent, id: async (title: string, args = {}) => new RegExp(`${title}.*\\{id: ([^}]+)\\}`).exec((await use('planner_see', args)).text)?.[1] ?? '' }
 }
 test('claude: what it adds, changes and removes reaches the person\'s devices, and nobody else\'s', async () => {
@@ -264,7 +264,7 @@ test('claude: mistakes are explained and nothing is saved', async () => {
   assert.equal(await count(), before)
 })
 test('claude: money goes in as pence under a real category', async () => {
-  const rows = [{ kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: '2026-01-01' } }, { kind: 'cat', id: 'groceries', data: { name: 'Groceries', kind: 'expense' } }, { kind: 'cat', id: 'salary', data: { name: 'Salary', kind: 'income' } },
+  const rows = [{ kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: '2026-01-01' } }, { kind: 'cat', id: 'groceries', data: { name: 'Groceries', kind: 'expense', limits: Array(12).fill(0), pos: 0 } }, { kind: 'cat', id: 'salary', data: { name: 'Salary', kind: 'income', limits: Array(12).fill(0), pos: 1 } },
     { kind: 'tx', id: '1', data: { date: UK(0), amount: 1250, cat: 'groceries', note: 'Tesco' } }]
   const c = claude(A, rows), r = await c.use('money_add', { entries: [{ amount: 19.99, category: 'groceries', note: 'Lidl' }, { amount: 5, category: 'Groceries', date: UK(-2) }] })
   assert.ok(!r.bad, r.text); eq(c.spent.map((x: any) => x.data), [{ date: UK(0), amount: 1999, cat: 'groceries', note: 'Lidl' }, { date: UK(-2), amount: 500, cat: 'groceries', note: 'Groceries' }])
@@ -272,7 +272,19 @@ test('claude: money goes in as pence under a real category', async () => {
   assert.equal(c.spent.length, 2); assert.match((await c.use('money_see', {})).text, /Groceries: £12\.50[^]*Tesco £12\.50/)
   // Entries from before the start are listed but not counted.
   const late = await claude(A, [{ ...rows[0], data: { ...rows[0].data, opening: 5000, start: UK(1) } }, ...rows.slice(1)]).use('money_see', {})
-  assert.match(late.text, new RegExp(`Tracking starts on ${UK(1)} with an opening balance of £50\\.00`)); if (UK(1).slice(0, 7) === UK(0).slice(0, 7)) assert.match(late.text, /Nothing yet[^]*not counted/)
+  assert.match(late.text, new RegExp(`Tracking starts on ${UK(1)}\\.`)); assert.doesNotMatch(late.text, /balance/); if (UK(1).slice(0, 7) === UK(0).slice(0, 7)) assert.match(late.text, /Nothing yet[^]*not counted/)
+})
+test('claude: left to spend is Headroom\'s own number', async () => {
+  const cat = (id: string, name: string, kind: string, pos: number) => ({ kind: 'cat', id, data: { name, kind, limits: Array(12).fill(0), pos } }), tx = (id: string, date: string, amount: number, cat: string) => ({ kind: 'tx', id, data: { date, amount, cat, note: id } })
+  const rows: Money[] = [{ kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 100000, start: '2027-01-01' } }, cat('groceries', 'Groceries', 'expense', 0), cat('salary', 'Salary', 'income', 1),
+    { kind: 'rec', id: 'pay', data: { name: 'Salary', amount: 250000, cat: 'salary', freq: 'monthly', last: true, start: '2026-12-01', through: '2026-12-31' } },
+    { kind: 'goal', id: 'g', data: { name: 'Trip', target: 720000, initial: 0, start: '2026-12-31', due: '2027-12-31', plan: [{ from: '2027-01', to: '2027-12', amount: 60000 }] } }]
+  const left = async (now: string, more: Money[] = [], args = {}) => { const { text, bad } = await claude(A, [...rows, ...more], now).use('money_see', args); assert.ok(!bad, text); return /Left to spend: (\S+)/.exec(text)![1] }, spent = tx('Tesco', '2027-01-01', 5000, 'groceries')
+  assert.equal(await left('2027-01-01'), '£1,900.00'); assert.equal(await left('2026-12-31'), '£1,900.00'); assert.equal(await left('2027-01-01', [spent]), '£1,850.00')
+  assert.equal(await left('2027-01-05', [spent, { kind: 'save', id: 'v', data: { goal: 'g', date: '2027-01-02', amount: 60000 } }]), '£1,850.00')
+  // On payday, before and after Headroom has recorded it, and typed by hand as well.
+  assert.equal(await left('2027-01-31', [spent]), '£1,850.00'); assert.equal(await left('2027-01-31', [spent, tx('Real pay', '2027-01-28', 251000, 'salary')]), '£1,860.00')
+  assert.equal(await left('2027-02-01', [spent]), '£1,900.00'); assert.equal(await left('2027-02-01', [spent], { month: '2027-01' }), '£1,850.00')
 })
 test('claude: savings goals use Headroom\'s own rules, and stay with their owner', async () => {
   const push = (u: string, c: object[]) => as(u, 'select * from push($1::jsonb)', [JSON.stringify(c)]), settings = { kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: UK(-60) }, base: null }
@@ -320,13 +332,12 @@ test('claude: savings goals use Headroom\'s own rules, and stay with their owner
   for (const x of [{}, { name: '' }, { name: 'x'.repeat(81) }, { target: 0 }, { target: '5' }, { target: null }, { saved: -1 }, { saved: 1.234 }, { date: UK(-1) }, { date: '2027-02-30' }, { colour: 'red' }]) assert.ok((await a.use('savings_change', { id, ...x })).bad, JSON.stringify(x))
   for (const x of [{ name: undefined }, { target: undefined }, { date: undefined }, { saved: -1 }, { date: UK(-1) }]) assert.ok((await a.use('savings_add', { name: 'x', target: 5, date: UK(9), ...x })).bad, JSON.stringify(x))
   assert.equal(a.spent.length, quiet)
-  // The start date and opening balance. Money saved before the start counts as a starting amount.
+  // The start date. Money saved before it counts as a starting amount, and the rest of the settings stay as they were.
   await a.use('savings_change', { id, saved: 60 }); const goals = await read('goal'), saves = await read('save'); assert.ok(saves.length)
-  assert.match((await a.use('money_start', { date: UK(1), balance: 1250.5 })).text, new RegExp(`${UK(1)} with an opening balance of £1,250\\.50`)); eq(await read('settings'), [{ currency: 'GBP', opening: 125050, start: UK(1) }])
+  assert.match((await a.use('money_start', { date: UK(1) })).text, new RegExp(`Tracking starts on ${UK(1)}`)); eq(await read('settings'), [{ currency: 'GBP', opening: 0, start: UK(1) }])
   assert.match((await a.use('savings_see', {})).text, /£60\.00 saved[^]*Starting amount: £60\.00/); eq([await read('goal'), await read('save')], [goals, saves])
-  await a.use('money_start', { balance: -20 }); eq(await read('settings'), [{ currency: 'GBP', opening: -2000, start: UK(1) }])
-  await a.use('money_start', { date: UK(-60) }); eq(await read('settings'), [{ currency: 'GBP', opening: -2000, start: UK(-60) }])
-  for (const x of [{}, { date: '2027-02-30' }, { balance: '5' }, { balance: 1.234 }, { colour: 'red' }]) assert.ok((await a.use('money_start', x)).bad, JSON.stringify(x))
+  await a.use('money_start', { date: UK(-60) })
+  for (const x of [{}, { date: '2027-02-30' }, { balance: 5 }, { colour: 'red' }]) assert.ok((await a.use('money_start', x)).bad, JSON.stringify(x))
   // Someone else sees none of it, can't change it, and can't write to the table directly.
   assert.match((await b.use('savings_see', {})).text, /no savings goals/); assert.ok((await b.use('savings_change', { id, name: 'Mine' })).bad); assert.equal(b.spent.length, 0)
   await push(B, [{ kind: 'goal', id, data: { name: 'Theirs', target: 5, initial: 0, start: UK(0), due: UK(9) }, base: 1 }]); assert.ok((await read('goal')).some(g => g.name === 'Japan'))
