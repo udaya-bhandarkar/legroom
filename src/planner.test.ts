@@ -270,6 +270,9 @@ test('claude: money goes in as pence under a real category', async () => {
   assert.ok(!r.bad, r.text); eq(c.spent.map((x: any) => x.data), [{ date: UK(0), amount: 1999, cat: 'groceries', note: 'Lidl' }, { date: UK(-2), amount: 500, cat: 'groceries', note: 'Groceries' }])
   for (const x of [{ amount: 0 }, { amount: -5 }, { amount: 1.234 }, { amount: '5' }, { category: 'Food' }, { date: UK(1) }]) assert.ok((await c.use('money_add', { entries: [{ amount: 1, category: 'Groceries', ...x }] })).bad, JSON.stringify(x))
   assert.equal(c.spent.length, 2); assert.match((await c.use('money_see', {})).text, /Groceries: £12\.50[^]*Tesco £12\.50/)
+  // Entries from before the start are listed but not counted.
+  const late = await claude(A, [{ ...rows[0], data: { ...rows[0].data, opening: 5000, start: UK(1) } }, ...rows.slice(1)]).use('money_see', {})
+  assert.match(late.text, new RegExp(`Tracking starts on ${UK(1)} with an opening balance of £50\\.00`)); if (UK(1).slice(0, 7) === UK(0).slice(0, 7)) assert.match(late.text, /Nothing yet[^]*not counted/)
 })
 test('claude: savings goals use Headroom\'s own rules, and stay with their owner', async () => {
   const push = (u: string, c: object[]) => as(u, 'select * from push($1::jsonb)', [JSON.stringify(c)]), settings = { kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: UK(-60) }, base: null }
@@ -299,6 +302,13 @@ test('claude: savings goals use Headroom\'s own rules, and stay with their owner
   await a.use('savings_change', { id, target: 1510 }); eq((await japan()).plan, kept)
   assert.match((await a.use('savings_change', { id, saved: 60 })).text, /£40\.00 of £60\.00 left this month[^]*£10\.00 short of/)
   assert.match((await a.use('savings_see', {})).text, /Japan[^]*This month: £60\.00[^]*Plan: \d{4}-\d\d £60\.00; \d{4}-\d\d to \d{4}-\d\d £700\.00 a month[^]*To set aside in \w+ \d{4}: £285\.00 in all/)
+  // A starting amount is part of what is saved. Turning savings into one leaves the total and the plan alone.
+  await a.use('savings_change', { id, saved: 100 }); const before = await japan(), saved = (await read('save')).length
+  assert.match((await a.use('savings_change', { id, starting: 90 })).text, /£100\.00 saved[^]*Starting amount: £90\.00/); eq(await japan(), { ...before, initial: 9000 }); eq((await read('save')).map(x => x.amount), [1000])
+  assert.ok(saved); assert.match((await a.use('savings_change', { id, starting: 90 })).text, /Nothing needed/)
+  for (const x of [{ starting: 101 }, { starting: 10 }, { starting: -1 }, { starting: '5' }, { starting: 50, saved: 40 }]) assert.ok((await a.use('savings_change', { id, ...x })).bad, JSON.stringify(x))
+  await a.use('savings_change', { id, starting: 200, saved: 210 }); eq([(await japan()).initial, (await read('save')).map(x => x.amount)], [20000, [1000]])
+  await a.use('savings_change', { id, starting: 40, saved: 60 }); eq([(await japan()).initial, (await read('save')).reduce((n, x) => n + x.amount, 0)], [4000, 2000])
   const same = a.spent.length; assert.match((await a.use('savings_change', { id, plan })).text, /Nothing needed/); assert.equal(a.spent.length, same)
   for (const plan of ['x', {}, [{}], [null], [{ month: mon(0) }], [{ month: mon(0), amount: 0 }], [{ month: mon(0), amount: '5' }], [{ month: mon(1), amount: 5 }, { month: mon(1), amount: 5 }], [{ month: '2027-13', amount: 5 }], [{ month: UK(0), amount: 5 }], [{ month: mon(0), amount: 5, note: 'x' }], Array.from({ length: 25 }, (_, i) => ({ month: mon(i), amount: 5 + i }))]) assert.ok((await a.use('savings_change', { id, plan })).bad, JSON.stringify(plan))
   for (const none of [null, []]) { await a.use('savings_change', { id, plan }); await a.use('savings_change', { id, plan: none }); assert.ok(!('plan' in await japan())) }
@@ -310,6 +320,13 @@ test('claude: savings goals use Headroom\'s own rules, and stay with their owner
   for (const x of [{}, { name: '' }, { name: 'x'.repeat(81) }, { target: 0 }, { target: '5' }, { target: null }, { saved: -1 }, { saved: 1.234 }, { date: UK(-1) }, { date: '2027-02-30' }, { colour: 'red' }]) assert.ok((await a.use('savings_change', { id, ...x })).bad, JSON.stringify(x))
   for (const x of [{ name: undefined }, { target: undefined }, { date: undefined }, { saved: -1 }, { date: UK(-1) }]) assert.ok((await a.use('savings_add', { name: 'x', target: 5, date: UK(9), ...x })).bad, JSON.stringify(x))
   assert.equal(a.spent.length, quiet)
+  // The start date and opening balance. Money saved before the start counts as a starting amount.
+  await a.use('savings_change', { id, saved: 60 }); const goals = await read('goal'), saves = await read('save'); assert.ok(saves.length)
+  assert.match((await a.use('money_start', { date: UK(1), balance: 1250.5 })).text, new RegExp(`${UK(1)} with an opening balance of £1,250\\.50`)); eq(await read('settings'), [{ currency: 'GBP', opening: 125050, start: UK(1) }])
+  assert.match((await a.use('savings_see', {})).text, /£60\.00 saved[^]*Starting amount: £60\.00/); eq([await read('goal'), await read('save')], [goals, saves])
+  await a.use('money_start', { balance: -20 }); eq(await read('settings'), [{ currency: 'GBP', opening: -2000, start: UK(1) }])
+  await a.use('money_start', { date: UK(-60) }); eq(await read('settings'), [{ currency: 'GBP', opening: -2000, start: UK(-60) }])
+  for (const x of [{}, { date: '2027-02-30' }, { balance: '5' }, { balance: 1.234 }, { colour: 'red' }]) assert.ok((await a.use('money_start', x)).bad, JSON.stringify(x))
   // Someone else sees none of it, can't change it, and can't write to the table directly.
   assert.match((await b.use('savings_see', {})).text, /no savings goals/); assert.ok((await b.use('savings_change', { id, name: 'Mine' })).bad); assert.equal(b.spent.length, 0)
   await push(B, [{ kind: 'goal', id, data: { name: 'Theirs', target: 5, initial: 0, start: UK(0), due: UK(9) }, base: 1 }]); assert.ok((await read('goal')).some(g => g.name === 'Japan'))
