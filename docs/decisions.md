@@ -2,8 +2,8 @@
 
 ## What it must do
 
-- Plan days and weeks, bigger goals, habits and learning. Meals and shopping were built, then dropped on 30 December 2026: not needed.
-- Learn replaced a Study page built around exams. It is for picking up new things for work every day.
+- Plan days and weeks, bigger goals, habits and upskilling. Meals and shopping were built, then dropped on 30 December 2026: not needed.
+- Upskilling is a list on the Day page to tick off, with a time. A Study page and then a Learn page with a log were built and dropped on 31 December 2026: writing down what was learned served no purpose.
 - Show a day as a list beside the hours. Drag from the list to the hours to give something a time.
 - Show events from Google or Apple calendars.
 - Send reminders on the Mac and the phone.

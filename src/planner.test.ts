@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, fromHere, goals, learned, nextTopic, place, range, reminders, since, steps, tasks, weekOf, write, type Task } from './model.ts'
+import { columns, dayOf, fromHere, goals, place, range, reminders, since, steps, tasks, weekOf, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { seal, sign, to64 } from '../supabase/functions/remind/index.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
@@ -74,15 +74,6 @@ test('reminders: messages are sealed and signed the standard way', async () => {
   const [, head, body, sig] = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=/.exec(await sign('https://fcm.googleapis.com/fcm/send/x', await crypto.subtle.exportKey('jwk', keys.privateKey), 'https://a.example', 0))!
   assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, keys.publicKey, bytes(sig), Buffer.from(`${head}.${body}`)))
   eq(JSON.parse(Buffer.from(body, 'base64url').toString()), { aud: 'https://fcm.googleapis.com', exp: 43200, sub: 'https://a.example' })
-})
-test('learning: the next topic, and a log that outlives a deleted skill', () => {
-  const of = (kind: Item['kind'], id: string, data: object, deleted = false): [string, Item] => [id, { id, kind, data: data as Item['data'], deleted, at: 1 }]
-  const topic = (id: string, goal: string, pos: number, more = {}) => of('task', id, { title: id, date: '', goal, pos, ...more })
-  const items = Object.fromEntries([of('goal', 'sql', { title: 'SQL', pos: 1, study: true }), of('goal', 'old', { title: 'Old', pos: 0, study: true }, true), of('goal', 'run', { title: 'Run', pos: 0 }),
-    topic('step', 'run', 0, { done: '2027-01-06' }), topic('joins', 'sql', 1, { done: '2027-01-05' }), topic('slot', 'sql', 0, { session: true }), topic('views', 'sql', 3), topic('ctes', 'sql', 2), topic('was', 'old', 1, { done: '2027-01-05' }),
-    of('topic', 'n', { title: 'Indexes', date: '2027-01-06', pos: 1 })])
-  assert.equal(nextTopic(items)?.id, 'ctes'); assert.equal(nextTopic(items, 'sql')?.id, 'ctes'); assert.equal(nextTopic(items, 'old'), undefined)
-  eq(learned(items).map(d => [d.date, d.notes.map(n => n.title), d.topics.map(t => `${t.id} ${t.skill}`)]), [['2027-01-06', ['Indexes'], []], ['2027-01-05', [], ['joins SQL', 'was Old']]])
 })
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])

@@ -15,7 +15,7 @@ The Goals page: each goal has steps, and its bar fills as they are ticked. A ste
 
 The Habits page: tick today on the left, see five weeks on the right. Click a past square to correct it.
 
-The Learn page: skills with what to learn next on the left, and a daily log of what was learned on the right. A topic ticked off joins the log. The daily learning time shows the next topic on the Day page. A skill is stored as a goal with `study` set, and a line in the log as a `topic`.
+Upskilling is a list on the Day page, under To do. Tick things off, and drag them to the hours or open them to say from when to when.
 
 Things can repeat on chosen weekdays. Changing one asks whether to change that day only or every later one too. A missed repeat does not carry over. The other tabs are switched off until they are built. Entries are saved in the browser, and sync once someone signs in.
 
