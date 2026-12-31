@@ -281,7 +281,7 @@ test('claude: savings goals use Headroom\'s own rules, and stay with their owner
   eq(await read('goal'), [{ name: 'Trip', target: 120050, initial: 10000, start: UK(0), due: UK(200) }])
   await a.use('savings_add', { name: 'Laptop', target: 900, date: UK(90) })
   const seen = (await a.use('savings_see', {})).text, id = /Trip.*\{id: ([^}]+)\}/.exec(seen)![1]
-  assert.match(seen, new RegExp(`Laptop: £0\\.00 saved of £900\\.00, by ${UK(90)} .*\\n- Trip: £100\\.00 saved of £1,200\\.50, by ${UK(200)} `))
+  assert.match(seen, new RegExp(`Laptop: £0\\.00 saved of £900\\.00, by ${UK(90)} [^]*\\n- Trip: £100\\.00 saved of £1,200\\.50, by ${UK(200)} `))
   // Only what is given changes.
   await a.use('savings_change', { id, name: 'Japan' }); eq((await read('goal')).find(g => g.name === 'Japan'), { name: 'Japan', target: 120050, initial: 10000, start: UK(0), due: UK(200) })
   await a.use('savings_change', { id, target: 1500, date: UK(300) }); eq((await read('goal')).find(g => g.name === 'Japan'), { name: 'Japan', target: 150000, initial: 10000, start: UK(0), due: UK(300) })
@@ -291,10 +291,25 @@ test('claude: savings goals use Headroom\'s own rules, and stay with their owner
   eq((await read('save')).map(x => [x.goal, x.date, x.amount]), [[id, UK(-5), 3000], [id, UK(0), 5000]])
   await a.use('savings_change', { id, saved: 120 }); eq((await read('save')).map(x => [x.date, x.amount]), [[UK(-5), 2000]])
   assert.match((await a.use('savings_change', { id, saved: 40 })).text, /£40\.00 saved/); eq([await read('save'), (await read('goal')).find(g => g.name === 'Japan')!.initial], [[], 4000])
-  const writes = a.spent.length; assert.match((await a.use('savings_change', { id, saved: 40, name: 'Japan' })).text, /Nothing needed/)
+  assert.match((await a.use('savings_change', { id, saved: 40, name: 'Japan' })).text, /Nothing needed/)
+  // A plan can be given, is kept when it isn't mentioned, and can be taken away.
+  const mon = (n: number) => { const d = new Date(`${UK(0).slice(0, 7)}-01T00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7) }, japan = async () => (await read('goal')).find(g => g.name === 'Japan')
+  const plan = [{ month: mon(0), amount: 60 }, { month: mon(2), amount: 700 }, { month: mon(3), amount: 700 }], kept = [{ from: mon(0), to: mon(0), amount: 6000 }, { from: mon(2), to: mon(3), amount: 70000 }]
+  assert.match((await a.use('savings_change', { id, plan: plan.toReversed() })).text, /This month: £60\.00\.\n.*Reaches the target/); eq((await japan()).plan, kept)
+  await a.use('savings_change', { id, target: 1510 }); eq((await japan()).plan, kept)
+  assert.match((await a.use('savings_change', { id, saved: 60 })).text, /£40\.00 of £60\.00 left this month[^]*£10\.00 short of/)
+  assert.match((await a.use('savings_see', {})).text, /Japan[^]*This month: £60\.00[^]*Plan: \d{4}-\d\d £60\.00; \d{4}-\d\d to \d{4}-\d\d £700\.00 a month[^]*To set aside in \w+ \d{4}: £285\.00 in all/)
+  const same = a.spent.length; assert.match((await a.use('savings_change', { id, plan })).text, /Nothing needed/); assert.equal(a.spent.length, same)
+  for (const plan of ['x', {}, [{}], [null], [{ month: mon(0) }], [{ month: mon(0), amount: 0 }], [{ month: mon(0), amount: '5' }], [{ month: mon(1), amount: 5 }, { month: mon(1), amount: 5 }], [{ month: '2027-13', amount: 5 }], [{ month: UK(0), amount: 5 }], [{ month: mon(0), amount: 5, note: 'x' }], Array.from({ length: 25 }, (_, i) => ({ month: mon(i), amount: 5 + i }))]) assert.ok((await a.use('savings_change', { id, plan })).bad, JSON.stringify(plan))
+  for (const none of [null, []]) { await a.use('savings_change', { id, plan }); await a.use('savings_change', { id, plan: none }); assert.ok(!('plan' in await japan())) }
+  // The longest plan still fits what the server accepts.
+  const full = await a.use('savings_change', { id, plan: Array.from({ length: 24 }, (_, i) => ({ month: mon(i), amount: 99999999 - i })) }); assert.ok(!full.bad, full.text); assert.equal((await japan()).plan.length, 24); await a.use('savings_change', { id, plan: null })
+  await a.use('savings_add', { name: 'Planned', target: 50, date: UK(200), plan: [{ month: mon(1), amount: 25 }, { month: mon(2), amount: 25 }] }); eq((await read('goal')).find(g => g.name === 'Planned').plan, [{ from: mon(1), to: mon(2), amount: 2500 }])
+  await a.use('savings_change', { id, saved: 40, target: 1500 })
+  const quiet = a.spent.length
   for (const x of [{}, { name: '' }, { name: 'x'.repeat(81) }, { target: 0 }, { target: '5' }, { target: null }, { saved: -1 }, { saved: 1.234 }, { date: UK(-1) }, { date: '2027-02-30' }, { colour: 'red' }]) assert.ok((await a.use('savings_change', { id, ...x })).bad, JSON.stringify(x))
   for (const x of [{ name: undefined }, { target: undefined }, { date: undefined }, { saved: -1 }, { date: UK(-1) }]) assert.ok((await a.use('savings_add', { name: 'x', target: 5, date: UK(9), ...x })).bad, JSON.stringify(x))
-  assert.equal(a.spent.length, writes)
+  assert.equal(a.spent.length, quiet)
   // Someone else sees none of it, can't change it, and can't write to the table directly.
   assert.match((await b.use('savings_see', {})).text, /no savings goals/); assert.ok((await b.use('savings_change', { id, name: 'Mine' })).bad); assert.equal(b.spent.length, 0)
   await push(B, [{ kind: 'goal', id, data: { name: 'Theirs', target: 5, initial: 0, start: UK(0), due: UK(9) }, base: 1 }]); assert.ok((await read('goal')).some(g => g.name === 'Japan'))
@@ -309,7 +324,7 @@ test('claude: UK clock changes, and being sent to sign in', async () => {
     eq((await (await ask({}, '/.well-known/oauth-protected-resource')).json()).authorization_servers, ['https://p.supabase.co/auth/v1'])
     const post = (body: string) => ask({ method: 'POST', headers: { authorization: 'Bearer good' }, body })
     eq((await (await post('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}')).json()).result.protocolVersion, '2025-06-18')
-    eq((await (await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).json()).result.tools.length, 9)
+    eq((await (await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).json()).result.tools.filter((t: any) => t.inputSchema.properties.plan).map((t: any) => t.name), ['savings_add', 'savings_change'])
     assert.equal((await post('{"jsonrpc":"2.0","method":"notifications/initialized"}')).status, 202); eq((await (await post('nonsense')).json()).error.code, -32600)
     assert.equal((await ask({ headers: { authorization: 'Bearer good' } })).status, 405)
   } finally { globalThis.fetch = real }

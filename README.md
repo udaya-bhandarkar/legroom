@@ -43,3 +43,5 @@ For reminders:
 5. Run `supabase/migrations/20261231000000_planner_reminders.sql`. It turns on the free `pg_cron` extension.
 
 Each device works out its own reminders for the next 30 days and leaves the list on the server, so Legroom has to be opened at least once a month. The function makes its own signing key the first time it runs; nobody needs to see it.
+
+The `mcp` function lets Claude see and add things in both apps. Its savings goal sums come from Headroom's `src/goals.ts`, so the Headroom project must sit beside this one as `../ledger-2027`. Deploying packs that file in: deploy the function again after changing it.

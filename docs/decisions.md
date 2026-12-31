@@ -48,7 +48,7 @@ One connector for both apps, because Claude's free plan allows one. It is the Ed
 - Claude reaches the connector at `https://legroom-planner.vercel.app/mcp`; `vercel.json` passes it on to the function, so Claude shows Legroom's name and not the Supabase project code.
 - Google sign-in goes straight from each app to Google and back (an ID token with a nonce), so Google shows the app's address. A new address must be added to the Google Cloud client first. Supabase's own sign-in page would need a paid plan to rename.
 - The function checks every request itself, so Verify JWT is off for it. Everything it reads and writes goes through the person's own sign-in and the usual database rules.
-- Savings goals can be seen, added and changed, but not deleted. They are Headroom's own `goal` and `save` rows, written through its `push`. Giving a new total saved adds a saving dated today, or takes the difference off the newest savings first. `src/headroom.test.sql` is a copy of Headroom's database rules for the tests.
+- Savings goals can be seen, added and changed, but not deleted. They are Headroom's own `goal` and `save` rows, written through its `push`. Giving a new total saved adds a saving dated today, or takes the difference off the newest savings first. A saving plan is given to Claude's tools as an amount for each month and kept as Headroom's own periods, in the goal's `plan`. It stays as it is unless a new one is given. `src/headroom.test.sql` is a copy of Headroom's database rules for the tests.
 - Headroom entries can be added but not changed or deleted, because Headroom keeps no copy of what is deleted.
 - Dates and times are UK ones.
 - Deploy by pasting `npx rolldown supabase/functions/mcp/index.ts --format esm --minify --platform neutral`.
