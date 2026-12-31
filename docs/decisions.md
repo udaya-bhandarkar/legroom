@@ -35,3 +35,7 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 - An unfinished thing carries over whether or not it had a time. Ticking it stops that, so things on the hours have a tick circle too.
 
 - Online at https://legroom-planner.vercel.app, on Vercel's free plan. Every push to `main` goes live.
+
+## Logo
+
+Built like Headroom's: a white body part, an amber bar, and the gap between them. Headroom is a head under a ceiling; Legroom is a bent leg behind the seat in front. Same margins, bar and gap, with green in place of blue. The icon in `public/sw.js` is a 96px copy.
