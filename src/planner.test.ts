@@ -7,6 +7,9 @@ import { readCalendar } from './calendar.ts'
 import { columns, dayOf, fromHere, goals, place, range, reminders, shift, since, steps, tasks, weekOf, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { answer, handle, moment, type Db } from '../supabase/functions/mcp/index.ts'
+import { emptyState, leftToSpend, limitFor, type State } from '../../ledger-2027/src/engine.ts'
+import { budgetLines } from '../../ledger-2027/src/figures.ts'
+import { fromRecords, toRecords } from '../../ledger-2027/src/sync.ts'
 import { seal, sign, to64 } from '../supabase/functions/remind/index.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
 
@@ -223,6 +226,7 @@ function claude(uid: string, money?: Awaited<ReturnType<Db['money']>>, now?: str
     planner: async after => nums(await as<Row>(uid, 'select id, kind, data, deleted, at, rev from planner_items where rev > $1 order by rev limit 500', [after])),
     push: c => as(uid, 'select * from planner_push($1::jsonb)', [JSON.stringify(c)]), remind: l => as(uid, 'select planner_remind($1::jsonb)', [JSON.stringify(l)]),
     money: async (from, to) => (money ?? []).filter(r => ['settings', 'cat', 'rec'].includes(r.kind) || r.kind === 'tx' && String(r.data.date) >= from && String(r.data.date) <= to), saving: async after => money ? after ? [] : money.filter(r => ['settings', 'goal', 'save'].includes(r.kind)).map(r => ({ ...r, rev: 1 })) : (await as<Money & { rev: number }>(uid, `select kind, id, data, rev from records where not deleted and kind in ('settings', 'goal', 'save') and rev > $1 order by rev limit 2`, [after])).map(r => ({ ...r, rev: Number(r.rev) })),
+    ledger: async after => (await as<Money & { rev: number }>(uid, 'select kind, id, data, rev from records where not deleted and rev > $1 order by rev limit 5', [after])).map(r => ({ ...r, rev: Number(r.rev) })),
     spend: async c => { spent.push(...c); if (!money) await as(uid, 'select * from push($1::jsonb)', [JSON.stringify(c)]) },
   }
   const use = async (name: string, args: object) => { const r = await answer({ id: 1, method: 'tools/call', params: { name, arguments: args } }, link, now ? Date.parse(`${now}T12:00Z`) : undefined) as any; return { text: r.result.content[0].text as string, bad: !!r.result.isError } }
@@ -285,6 +289,55 @@ test('claude: left to spend is Headroom\'s own number', async () => {
   // On payday, before and after Headroom has recorded it, and typed by hand as well.
   assert.equal(await left('2027-01-31', [spent]), '£1,850.00'); assert.equal(await left('2027-01-31', [spent, tx('Real pay', '2027-01-28', 251000, 'salary')]), '£1,860.00')
   assert.equal(await left('2027-02-01', [spent]), '£1,900.00'); assert.equal(await left('2027-02-01', [spent], { month: '2027-01' }), '£1,850.00')
+})
+test('claude: budget categories change as they would in Headroom, and stay with their owner', async () => {
+  await db.exec('delete from records')
+  const FEB = 2027 * 12 + 1, MAR = FEB + 1, limits = (n: number) => Array(12).fill(n), tx = (id: string, date: string, amount: number, cat: string) => ({ id, date, amount, cat, note: id })
+  const start: State = { ...emptyState('GBP', '2027-01-01'), recs: [{ id: 'tv', name: 'TV', amount: 1000, cat: 'subs', freq: 'monthly', start: '2027-01-05', through: '2027-03-01' }],
+    tx: [tx('feb', '2027-02-03', 7000, 'groceries'), tx('mar', '2027-03-03', 5000, 'groceries'), tx('film', '2027-03-04', 1500, 'fun'), ...Array.from({ length: 620 }, (_, i) => tx(`g${i}`, '2027-02-01', 1, 'gifts')), tx('pay', '2027-02-26', 200000, 'salary')],
+    goals: [{ id: 'g', name: 'Trip', target: 5000, initial: 0, start: '2027-01-01', due: '2027-12-31', saves: [{ id: 'v', date: '2027-02-02', amount: 100 }] }] }
+  start.cats = start.cats.map(c => c.id === 'groceries' ? { ...c, limits: limits(20000), once: { '2027-03': 25000 } } : c.id === 'fun' ? { ...c, limits: limits(3000), rollover: true } : c)
+  const push = async (u: string, s: State) => { const all = [...toRecords(s).values()].map(r => ({ ...r, deleted: false, base: null })); for (let i = 0; i < all.length; i += 500) await as(u, 'select count(*) from push($1::jsonb)', [JSON.stringify(all.slice(i, i + 500))]) }
+  await push(A, start); await push(B, start)
+  const rows = (u = A) => as<Money & { rev: number }>(u, 'select kind, id, data, rev from records where not deleted order by rev'), app = async (u = A) => fromRecords(new Map((await rows(u)).map(r => [`${r.kind}/${r.id}`, r])))!
+  const c = claude(A, undefined, '2027-03-10'), id = async (name: string) => (await app()).cats.find(x => x.name === name)!.id, cat = async (name: string) => (await app()).cats.find(x => x.name === name)!, line = async (id: string) => budgetLines(await app(), MAR, '2027-03-10').find(l => l.c.id === id)!
+  const ok = async (tool: string, args: object) => { const r = await c.use(tool, args); assert.ok(!r.bad, r.text); return r.text }, no = async (tool: string, args: object, why: RegExp) => { const n = c.spent.length, r = await c.use(tool, args); assert.ok(r.bad, r.text); assert.match(r.text, why); assert.equal(c.spent.length, n) }
+
+  // Seeing: this month's limit, what was carried over, the bill due but not yet recorded, and the total.
+  const seen = await ok('budget_see', {})
+  assert.match(seen, /March 2027/); assert.match(seen, /- Groceries: spending, limit £250\.00 a month, spent £50\.00, £200\.00 left \{id: groceries\}/)
+  assert.match(seen, /- Fun: spending, limit £30\.00 a month, spent £15\.00, £75\.00 left with £60\.00 carried over/); assert.match(seen, /- Subscriptions: spending, no limit, spent £10\.00 \{/)
+  assert.match(seen, /- Salary: income, received £0\.00 \{id: salary\}/); assert.match(seen, /Total of all limits: £280\.00 a month\. Spent: £75\.00\.$/); assert.equal(c.spent.length, 0)
+
+  // Changing: only what is given, from this month on.
+  assert.match(await ok('budget_change', { id: 'groceries', limit: 300 }), /limit £300\.00[^]*March 2027 on/)
+  const g = await cat('Groceries'); eq([limitFor(g, FEB), limitFor(g, MAR), limitFor(g, MAR + 1), limitFor(g, MAR + 24)], [20000, 30000, 30000, 30000]); assert.equal((await line('groceries')).limit, 30000)
+  await ok('budget_change', { id: 'groceries', name: ' Food ' }); eq(await cat('Food'), { ...g, name: 'Food' })
+  await ok('budget_change', { id: 'groceries', limit: null }); eq([limitFor(await cat('Food'), FEB), limitFor(await cat('Food'), MAR)], [20000, 0]); assert.match(await ok('budget_see', {}), /Food: spending, no limit/)
+  await ok('budget_change', { id: 'groceries', limit: 200 }); await ok('budget_change', { id: 'groceries', name: 'FOOD' }); assert.match(await ok('budget_change', { id: 'groceries', limit: 200, name: 'FOOD' }), /Nothing needed/)
+  await ok('budget_change', { id: 'salary', name: 'Wages' }); assert.equal((await app()).cats.find(x => x.id === 'fun')!.rollover, true)
+  await no('budget_change', { id: 'groceries', name: ' fun' }, /already a category/); await no('budget_change', { id: 'groceries' }, /Give a name/); await no('budget_change', { id: 'nope', limit: 5 }, /No category/); await no('budget_change', { id: 'salary', limit: 5 }, /Only spending/)
+  for (const limit of [-1, 1.234, '5']) await no('budget_change', { id: 'groceries', limit }, /limit must/)
+
+  // Adding: before Other, with a limit that leaves earlier months alone.
+  await ok('budget_add', { name: 'Pets', type: 'spending', limit: 40 }); await ok('budget_add', { name: 'Freelance', type: 'income' }); await ok('budget_add', { name: 'Garden', type: 'spending' })
+  const pets = await cat('Pets'); eq([limitFor(pets, FEB), limitFor(pets, MAR), pets.kind, limitFor(await cat('Garden'), MAR)], [0, 4000, 'expense', 0])
+  eq((await app()).cats.map(x => x.name).slice(-7), ['Gifts', 'Pets', 'Garden', 'Other', 'Wages', 'Freelance', 'Other income'])
+  await no('budget_add', { name: 'pets ', type: 'income' }, /already a category/); await no('budget_add', { name: 'x', type: 'expense' }, /type must/); await no('budget_add', { name: '', type: 'income' }, /name must/); await no('budget_add', { name: 'x'.repeat(41), type: 'income' }, /name must/); await no('budget_add', { name: 'Tips', type: 'income', limit: 5 }, /Only spending/); await no('budget_add', { name: 'x', type: 'spending', rollover: true }, /not something/)
+
+  // Removing: refused while in use, then everything moves, across more than one save, and nothing is lost.
+  assert.match(await ok('budget_remove', { id: await id('Garden') }), /Removed category: Garden$/)
+  await no('budget_remove', { id: 'gifts' }, /Gifts has 620 entries and 0 repeating bills or pay/); await no('budget_remove', { id: 'subs' }, /1 repeating bill or pay/)
+  await no('budget_remove', { id: 'gifts', move_to: 'Gifts' }, /different/); await no('budget_remove', { id: 'gifts', move_to: 'Wages' }, /not both/); await no('budget_remove', { id: 'gifts', move_to: 'Nope' }, /No category/); await no('budget_remove', { id: 'other', move_to: 'Fun' }, /built in/); await no('budget_remove', { id: 'nope' }, /No category/)
+  const was = await app(), left = leftToSpend(was, FEB, '2027-03-10')
+  assert.match(await ok('budget_remove', { id: 'gifts', move_to: 'pets' }), /Moved to Pets: 620 entries/); await ok('budget_remove', { id: 'subs', move_to: 'fun' })
+  const now = await app(), swap = (x: string) => x === 'gifts' ? pets.id : x === 'subs' ? 'fun' : x, sorted = (s: State) => s.tx.toSorted((a, b) => a.id < b.id ? -1 : 1)
+  eq(sorted(now), sorted(was).map(t => ({ ...t, cat: swap(t.cat) }))); eq(now.recs, was.recs.map(r => ({ ...r, cat: 'fun' }))); eq([now.goals, now.start, leftToSpend(now, FEB, '2027-03-10')], [was.goals, was.start, left])
+  assert.ok(!now.cats.some(x => ['gifts', 'subs'].includes(x.id)))
+
+  // Someone else's budget is as it was, and none of this reaches it.
+  eq((await app(B)).cats, start.cats); await claude(B, undefined, '2027-03-10').use('budget_change', { id: pets.id, name: 'Mine' }); assert.equal((await cat('Pets')).name, 'Pets')
+  await db.exec('delete from records'); assert.ok((await c.use('budget_see', {})).bad)
 })
 test('claude: savings goals use Headroom\'s own rules, and stay with their owner', async () => {
   const push = (u: string, c: object[]) => as(u, 'select * from push($1::jsonb)', [JSON.stringify(c)]), settings = { kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: UK(-60) }, base: null }
@@ -353,6 +406,7 @@ test('claude: UK clock changes, and being sent to sign in', async () => {
     const post = (body: string) => ask({ method: 'POST', headers: { authorization: 'Bearer good' }, body })
     eq((await (await post('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}')).json()).result.protocolVersion, '2025-06-18')
     eq((await (await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).json()).result.tools.filter((t: any) => t.inputSchema.properties.plan).map((t: any) => t.name), ['savings_add', 'savings_change'])
+    eq((await (await post('{"jsonrpc":"2.0","id":3,"method":"tools/list"}')).json()).result.tools.map((t: any) => t.name).filter((n: string) => n.startsWith('budget')), ['budget_see', 'budget_add', 'budget_change', 'budget_remove'])
     assert.equal((await post('{"jsonrpc":"2.0","method":"notifications/initialized"}')).status, 202); eq((await (await post('nonsense')).json()).error.code, -32600)
     assert.equal((await ask({ headers: { authorization: 'Bearer good' } })).status, 405)
   } finally { globalThis.fetch = real }

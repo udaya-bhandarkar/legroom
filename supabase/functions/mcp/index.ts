@@ -2,8 +2,9 @@
 // Turn "Verify JWT" off: every request is checked here instead, because Claude has to be told where to sign in when it has no token.
 import { clock, dayOf, fromHere, goals, GROUPS, habits, isTimed, minutes, reminders, REMIND, say, shift, tasks, tickId, write, idx, type Reminder, type Task } from '../../../src/model.ts'
 // Headroom's own calculation, from its folder beside this one. Deploying packs it in, so deploy again after changing it.
-import { autopost, leftToSpend } from '../../../../ledger-2027/src/engine.ts'
-import { fromRecords } from '../../../../ledger-2027/src/sync.ts'
+import { activeDay, autopost, FIXED_CATS, leftToSpend, setLimit, totals, type Cat as Category, type State } from '../../../../ledger-2027/src/engine.ts'
+import { budgetLines } from '../../../../ledger-2027/src/figures.ts'
+import { changes, fromRecords, type Base } from '../../../../ledger-2027/src/sync.ts'
 import { counts, goalNote, goalPlan, goalSaved as total, monthOf, PERIODS, readPlan, tracked, type Goal as Pot, type Period } from '../../../../ledger-2027/src/goals.ts'
 import { due, type Row as Money } from '../../../src/money.ts'
 import { change, empty, take, type Item, type Items, type Row } from '../../../src/sync.ts'
@@ -17,8 +18,10 @@ export type Db = {
   money(from: string, to: string): Promise<Money[]>
   /** Headroom's settings, savings goals and what was put towards them, a page at a time. */
   saving(after: number): Promise<(Money & { rev: number })[]>
+  /** Everything in Headroom, a page at a time. */
+  ledger(after: number): Promise<(Money & { rev: number })[]>
   /** Saves changes to Headroom. `base` is the revision a thing had when it was read, or null if it is new. */
-  spend(changes: { kind: 'settings' | 'tx' | 'goal' | 'save'; id: string; data: object; deleted: boolean; base: number | null }[]): Promise<unknown>
+  spend(changes: { kind: 'settings' | 'cat' | 'tx' | 'rec' | 'goal' | 'save'; id: string; data: object; deleted: boolean; base: number | null }[]): Promise<unknown>
 }
 type Args = Record<string, any>
 class Wrong extends Error {}
@@ -174,7 +177,7 @@ async function month(db: Db, a: Args, now: number) {
   return [`Headroom, ${say(from, { month: 'long', year: 'numeric' })}. Today is ${long(today)}.`, begins(start), `\nLeft to spend: ${show(k.left)}`, `Salary ${show(k.salary)}, less planned savings ${show(k.savings)}, less spent ${show(k.spent)}. The salary counts from the 1st, and nothing carries over from other months.`, '\nSpent', ...out.length ? out : ['Nothing yet.'], ...got.length ? ['\nReceived', ...got] : [],
     ...next.length ? ['\nStill to come', ...next.map(x => `- ${x.date} ${x.name} ${x.amount}${x.pay ? ' (pay)' : ''}`)] : [],
     ...tx.length ? [`\nEntries, newest first${tx.length > 60 ? ` (60 of ${tx.length})` : ''}`, ...tx.slice(0, 60).map(t => `- ${t.date} ${t.note} ${show(t.amount)} (${name(t.cat)})${counts(t.date, start) ? '' : ', before tracking started so not counted'}`)] : [],
-    `\nCategories: ${cats.map(c => c.kind === 'income' ? `${c.name} (income)` : c.name).join(', ')}`, 'Budget limits are not included here.'].join('\n')
+    `\nCategories: ${cats.map(c => c.kind === 'income' ? `${c.name} (income)` : c.name).join(', ')}`, 'Budget limits are in budget_see.'].join('\n')
 }
 async function spend(db: Db, a: Args, now: number) {
   const list: Args[] = Array.isArray(a.entries) && a.entries.length && a.entries.length <= 50 ? a.entries : wrong('Give 1 to 50 entries.')
@@ -191,9 +194,9 @@ async function spend(db: Db, a: Args, now: number) {
   return `Added to Headroom:\n${said.join('\n')}`
 }
 
-async function pages(db: Db) {
+async function pages(db: Db, from: 'saving' | 'ledger' = 'saving') {
   const rows: Awaited<ReturnType<Db['saving']>> = []
-  for (let page; (page = await db.saving(rows.at(-1)?.rev ?? 0)).length;) rows.push(...page)
+  for (let page; (page = await db[from](rows.at(-1)?.rev ?? 0)).length;) rows.push(...page)
   return rows
 }
 type Save = { id: string; rev: number; date: string; amount: number }
@@ -276,6 +279,63 @@ async function begin(db: Db, a: Args) {
   return `Saved in Headroom. ${begins(start)}`
 }
 
+// ---------- Headroom's budget ----------
+/** The whole of Headroom, as the app holds it, and a way to save an edit to its categories just as the app would. */
+async function budget(db: Db, now: number) {
+  const rows = await pages(db, 'ledger'), { unit, show } = book(rows), today = wall(now).date, s = fromRecords(new Map(rows.map(r => [`${r.kind}/${r.id}`, r])))!, date = activeDay(s, today), month = monthOf(date)
+  /** Bills Headroom has yet to record are counted, as opening it would. */
+  const seen = (s: State) => autopost(s, today)
+  const tell = (state: State, id: string) => {
+    const s = seen(state), c = s.cats.find(c => c.id === id)!, x = budgetLines(s, month, today).find(l => l.c.id === id)
+    if (!x) return `- ${c.name}: income, received ${show(totals(s)(id, month))} {id: ${id}}`
+    const left = x.avail - x.spent
+    return `- ${c.name}: spending, ${x.limit ? `limit ${show(x.limit)} a month` : 'no limit'}, spent ${show(x.spent)}${x.free ? '' : `, ${show(Math.abs(left))} ${left < 0 ? 'over' : 'left'}`}${x.roll ? ` with ${show(Math.abs(x.roll))} ${x.roll > 0 ? 'carried over' : 'over from before'}` : ''} {id: ${id}}`
+  }
+  const save = async (next: State) => {
+    const base: Base = Object.fromEntries(rows.map(r => [`${r.kind}/${r.id}`, { ...r, deleted: false }]))
+    // Only categories, and what moves between them. Entries go first, so stopping part way leaves none without a category.
+    const list = changes({ state: next, base, cursor: 0, user: '' }).filter(c => c.kind === 'cat' || !c.deleted && (c.kind === 'tx' || c.kind === 'rec')).sort((a, b) => +(a.kind === 'cat') - +(b.kind === 'cat')) as Parameters<Db['spend']>[0]
+    for (let i = 0; i < list.length; i += 500) await db.spend(list.slice(i, i + 500))
+    return list.length
+  }
+  const find = (id: unknown) => s.cats.find(c => c.id === id) ?? wrong('No category has that id. Use budget_see for current ids.')
+  const name = (v: unknown, id?: string) => { const n = words(v, 'name', 40); return s.cats.some(c => c.id !== id && c.name.trim().toLowerCase() === n.toLowerCase()) ? wrong(`There is already a category called ${n}.`) : n }
+  /** From this month on, so earlier months keep the limit they had. */
+  const limited = (c: Category, v: unknown): Category => c.kind === 'income' ? v === null ? c : wrong('Only spending categories have a limit.') : setLimit(c, month, v === null ? 0 : pence(v, unit, 0, 'limit must be 0 or more, like 300. null or 0 is no limit.'), true)
+  return { s, seen, today, date, month, show, tell, save, find, name, limited }
+}
+async function limits(db: Db, _: Args, now: number) {
+  const { s, seen, today, date, month, show, tell } = await budget(db, now), lines = budgetLines(seen(s), month, today), sum = (f: (l: typeof lines[0]) => number) => show(lines.reduce((n, l) => n + f(l), 0))
+  return [`Headroom's budget, ${say(date, { month: 'long', year: 'numeric' })}. Today is ${long(today)}.`, ...s.cats.map(c => tell(s, c.id)), `Total of all limits: ${sum(l => l.limit)} a month. Spent: ${sum(l => l.spent)}.`].join('\n')
+}
+async function sort(db: Db, a: Args, now: number) {
+  const { s, tell, save, name, limited } = await budget(db, now), kind = a.type === 'spending' ? 'expense' : a.type === 'income' ? 'income' : wrong('type must be spending or income.')
+  const plain: Category = { id: crypto.randomUUID(), name: name(a.name), kind, rollover: false, limits: Array(12).fill(0) }, made = a.limit === undefined ? plain : limited(plain, a.limit)
+  // Before Other, where the app puts a new one.
+  const next = { ...s, cats: s.cats.toSpliced(s.cats.findIndex(c => c.id === (kind === 'income' ? 'otherinc' : 'other')), 0, made) }
+  await save(next)
+  return `Added to Headroom:\n${tell(next, made.id)}`
+}
+async function relimit(db: Db, a: Args, now: number) {
+  const { s, date, tell, save, find, name, limited } = await budget(db, now), old = find(a.id)
+  if (a.name === undefined && a.limit === undefined) wrong('Give a name, a limit or both.')
+  const named = a.name === undefined ? old : { ...old, name: name(a.name, old.id) }, made = a.limit === undefined ? named : limited(named, a.limit), next = { ...s, cats: s.cats.map(c => c === old ? made : c) }
+  return `${await save(next) ? 'Changed' : 'Nothing needed changing'}:\n${tell(next, old.id)}${a.limit === undefined || old.kind === 'income' ? '' : `\nThe limit applies from ${say(date, { month: 'long', year: 'numeric' })} on. Earlier months are as they were.`}`
+}
+async function unsort(db: Db, a: Args, now: number) {
+  const { s, save, find } = await budget(db, now), old = find(a.id), count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  if (FIXED_CATS.includes(old.id)) wrong(`${old.name} is built in and can't be removed.`)
+  const uses = (list: { cat: string }[]) => list.filter(x => x.cat === old.id).length, used = [count(uses(s.tx), 'entry', 'entries'), count(uses(s.recs), 'repeating bill or pay', 'repeating bills or pay')].join(' and ')
+  const to = a.move_to === undefined ? undefined : s.cats.find(c => c.id === a.move_to || c.name.trim().toLowerCase() === String(a.move_to).trim().toLowerCase()) ?? wrong(`No category is called "${a.move_to}". Use budget_see for the list.`)
+  if (to === old) wrong('Give a different category to move things to.')
+  if (to && to.kind !== old.kind) wrong(`${old.name} and ${to.name} are not both for ${old.kind === 'income' ? 'income' : 'spending'}, so the figures would change. Choose another category to move things to.`)
+  const any = uses(s.tx) + uses(s.recs) > 0
+  if (any && !to) wrong(`${old.name} has ${used}. Ask which category they should move to, then give it as move_to. Nothing was changed.`)
+  const move = <T extends { cat: string }>(x: T) => to && x.cat === old.id ? { ...x, cat: to.id } : x
+  await save({ ...s, cats: s.cats.filter(c => c !== old), tx: s.tx.map(move), recs: s.recs.map(move) })
+  return `Removed category: ${old.name}${any ? `. Moved to ${to!.name}: ${used}.` : ''}`
+}
+
 // ---------- what Claude is told ----------
 const str = (description: string) => ({ type: 'string', description }), obj = (properties: object, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false })
 const DATE = str('YYYY-MM-DD.'), KIND = { type: 'string', enum: KINDS }, START = str('24-hour UK time, like 19:00.'), END = str('24-hour UK time, later the same day. One hour after the start if left out.')
@@ -284,6 +344,7 @@ const LATER = { type: 'boolean', description: 'For one that repeats: true applie
 const PLAN = (description: string) => ({ type: ['array', 'null'], maxItems: 240, description: `${description} Months not listed are zero.`,
   items: obj({ month: str('YYYY-MM.'), amount: { type: 'number', description: 'How much to set aside that month, in pounds, or whatever currency Headroom uses.' } }, ['month', 'amount']) })
 const TARGET = { type: 'number', description: 'How much to save in all, in pounds, or whatever currency Headroom uses.' }
+const LIMIT = (description: string) => ({ type: ['number', 'null'], description: `In pounds, or whatever currency Headroom uses. ${description}` })
 const reads = { readOnlyHint: true, openWorldHint: false }, adds = { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
 const TOOLS: { name: string; title: string; description: string; inputSchema: object; annotations: object; run: (db: Db, a: Args, now: number) => Promise<string> }[] = [
   { name: 'planner_see', title: 'See the planner', run: see, annotations: reads, description: 'Shows what is in Legroom, the planner, for one day or up to 31: tasks with ids, habits, goals, and bills and paydays. Shows today if no dates are given. Also says what the date and time are.',
@@ -299,6 +360,13 @@ const TOOLS: { name: string; title: string; description: string; inputSchema: ob
     inputSchema: obj({ entries: { type: 'array', minItems: 1, maxItems: 50, items: obj({ amount: { type: 'number', description: 'In pounds, or whatever currency Headroom uses. Always positive.' }, category: str('The name of a Headroom category. See money_see for the list.'), date: str('YYYY-MM-DD, today or earlier. Today if left out.'), note: str('The shop or what it was for, like Tesco.') }, ['amount', 'category']) } }, ['entries']) },
   { name: 'money_start', title: 'Set where tracking starts', run: begin, annotations: { ...adds, destructiveHint: true }, description: 'Sets the date Headroom starts tracking from. Nothing before it changes the figures. Entries are all kept. money_see shows what is set now.',
     inputSchema: obj({ date: str('YYYY-MM-DD. The first day to track.') }, ['date']) },
+  { name: 'budget_see', title: 'See budget categories', run: limits, annotations: reads, description: 'Lists every budget category in Headroom with its id, name, type (spending or income), monthly limit, what was spent this month and what is left. Ends with the total of all limits. Income has no limit and shows what was received.', inputSchema: obj({}) },
+  { name: 'budget_add', title: 'Add a budget category', run: sort, annotations: adds, description: 'Adds a category to Headroom, for spending or income. Two cannot have the same name. Only pay in the Salary category counts in what is left to spend.',
+    inputSchema: obj({ name: str('Short, like Pets.'), type: { type: 'string', enum: ['spending', 'income'] }, limit: LIMIT('The monthly limit for a spending category, from this month until it is changed. No limit if left out.') }, ['name', 'type']) },
+  { name: 'budget_change', title: 'Change a budget category', run: relimit, annotations: { ...adds, destructiveHint: true }, description: 'Renames a budget category in Headroom, or sets, changes or clears its monthly limit. Get its id from budget_see. Only what is given changes. A limit applies from this month until it is changed again; past months keep theirs.',
+    inputSchema: obj({ id: str('From budget_see.'), name: str('New name.'), limit: LIMIT('The new monthly limit. null or 0 clears it. Leave out to keep it as it is.') }, ['id']) },
+  { name: 'budget_remove', title: 'Remove a budget category', run: unsort, annotations: { ...adds, destructiveHint: true }, description: 'Removes a budget category from Headroom. If it has entries, repeating bills or pay, it is refused unless move_to says which category they go to, so ask the person which. Entries are never deleted. This cannot be undone from here.',
+    inputSchema: obj({ id: str('From budget_see.'), move_to: str('The name or id of the category to move everything to. It must be the same type.') }, ['id']) },
   { name: 'savings_see', title: 'See savings goals', run: savings, annotations: reads, description: 'Lists the savings goals in Headroom, the budget, with ids: name, amount saved, how much of that is a starting amount, target amount, target date, saving plan, what is due this month and whether the plan reaches the target. Ends with the total to set aside this month. Goals without money are in planner_see.', inputSchema: obj({}) },
   { name: 'savings_add', title: 'Add a savings goal', run: aim, annotations: adds, description: 'Adds a savings goal to Headroom. It can have a plan saying how much to set aside in which months; without one, Headroom spreads what is left evenly to the target date. The amount for the month is taken off what is left to spend. This only writes it down; no money moves. Goals without money go in planner_add.',
     inputSchema: obj({ name: str('Short, like Summer trip.'), target: TARGET, saved: { type: 'number', description: 'What is already saved. It becomes the starting amount: it counts towards the target but is not part of what is planned for any month. 0 if left out.' }, date: str('YYYY-MM-DD. When the money is needed, today or later.'), plan: PLAN('Optional. How much to set aside in each month. Leave out to spread what is left evenly.') }, ['name', 'target', 'date']) },
@@ -347,6 +415,7 @@ export async function handle(req: Request, url: string, key: string): Promise<Re
   }
   const out = await answer(await req.json().catch(() => null), {
     saving: after => db(`records?select=kind,id,data,rev&deleted=is.false&kind=in.(settings,goal,save)&rev=gt.${after}&order=rev&limit=500`),
+    ledger: after => db(`records?select=kind,id,data,rev&deleted=is.false&rev=gt.${after}&order=rev&limit=500`),
     planner: after => db(`planner_items?select=id,kind,data,deleted,at,rev&rev=gt.${after}&order=rev&limit=500`),
     push: changes => db('rpc/planner_push', { changes }), remind: list => db('rpc/planner_remind', { list }), spend: changes => db('rpc/push', { changes }),
     money: async (from, to) => (await Promise.all([db('records?select=kind,id,data&deleted=is.false&kind=in.(settings,cat,rec)'), db(`records?select=kind,id,data&deleted=is.false&kind=eq.tx&data->>date=gte.${from}&data->>date=lte.${to}&order=id&limit=1000`)])).flat(),
