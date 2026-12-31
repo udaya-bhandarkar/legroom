@@ -4,7 +4,7 @@ import type { Item, Items } from './sync.ts'
 /** One with `repeat` (weekdays, Monday is 0) is a series starting on `date`. It is never shown itself: its days are, each with the id
  *  "series:date" and `of` set. Changing one day saves it under that id, and a deleted one is a day skipped. */
 /** A goal's steps are tasks too, so they show up on their day. Only a step may have no date (''). */
-export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; goal?: string; repeat?: number[]; until?: string; of?: string; remind?: number }
+export type Task = { id: string; title: string; date: string; pos: number; start?: number; len?: number; done?: string; group?: string; note?: string; link?: string; goal?: string; repeat?: number[]; until?: string; of?: string; remind?: number }
 export type Timed = Task & { start: number; len: number }
 /** A linked calendar. Its private link stays on the server. */
 export type Cal = { id: string; name: string; group: string; on: boolean }
@@ -31,6 +31,11 @@ export const since = (d: string, today: string) => `from ${idx(today) - idx(d) <
 export const clock = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
 /** For <input type=time>. */
 export const field = (m?: number) => m === undefined ? '' : clock(m % 1440).padStart(5, '0')
+/** A web address ready to open, or nothing if it isn't one. "https://" can be left out. */
+export const web = (v = '') => {
+  const s = v.trim(), to = /^https?:\/\//i.test(s) ? s : `https://${s}`, u = URL.canParse(to) ? new URL(to) : undefined
+  return u?.hostname.includes('.') ? u.href : undefined
+}
 export const minutes = (v: string) => /^\d\d:\d\d$/.test(v) ? +v.slice(0, 2) * 60 + +v.slice(3) : undefined
 
 const all = <T,>(items: Items, kind: Item['kind']) => Object.values(items).filter(i => i.kind === kind && !i.deleted).map(i => ({ ...i.data, id: i.id }) as T)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
 import { addCalendar, asking, letIn, removeCalendar, ringOff, ringOn, signIn, signOut, stopAsking, useCloud, whoAsks, type Asker } from './cloud.ts'
-import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
+import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, web, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 import type { Items } from './sync.ts'
@@ -13,7 +13,7 @@ const LEAST = 16
 const HOUR = { Day: 44, Week: 40, Goals: 44, Habits: 44 }
 type Tab = keyof typeof HOUR
 type Kind = 'task' | 'habit' | 'goal'
-type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; done?: string; goal?: string; repeat?: number[]; of?: string; remind?: number }
+type Editing = { kind: Kind; id?: string; title: string; date: string; pos?: number; start?: number; len?: number; group?: string; note?: string; link?: string; done?: string; goal?: string; repeat?: number[]; of?: string; remind?: number }
 type Drag = { t: Task; start: number; len: number; x: number; y: number; over: 'hours' | 'slot' | ''; date: string }
 
 type Meet = Meeting & { cal: string; group: string }
@@ -103,7 +103,7 @@ export function App() {
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', end); addEventListener('keydown', key)
   }
 
-  const row = (t: Task, side?: ReactNode) => <Row key={t.id} title={t.title} on={!!t.done} group={t.group} side={side} onTick={() => tick(t, today)} onOpen={() => edit(t)} onPress={e => press(e, t)} />
+  const row = (t: Task, side?: ReactNode) => <Row key={t.id} title={t.title} on={!!t.done} group={t.group} side={<>{side}<Go t={t} /></>} onTick={() => tick(t, today)} onOpen={() => edit(t)} onPress={e => press(e, t)} />
   const nowTop = minute >= lo * 60 && minute <= hi * 60 ? (minute / 60 - lo) * PX : null
   const isPast = (d: string, end = 1440) => d < today || d === today && end <= minute
   /** Everything with a time on one day. `edge` and `right` are the space kept clear at each side. */
@@ -117,6 +117,7 @@ export function App() {
       const moving = held?.t.id === t.id
       return <div key={t.id} className={`ev ${t.group ?? 'none'} ${t.done || isPast(d, t.start + t.len) ? 'past' : ''} ${t.done ? 'done' : ''} ${small} ${moving ? 'held' : ''}`} style={spot} onPointerDown={e => press(e, t)}>
         <button className="name" title={t.title} onClick={() => edit(t)} aria-label={`${t.title}, ${times}`}>{t.title}{moving && <em>{clock(t.start)}–{clock(t.start + t.len)}</em>}</button>
+        <Go t={t} />
         <Tick title={t.title} on={!!t.done} onTick={() => tick(t, today)} />
         <span className="grip" onPointerDown={e => press(e, t, true)} />
       </div>
@@ -228,6 +229,9 @@ const Head = ({ children, group = '' }: { children: ReactNode; group?: string })
 const Tick = ({ title, on, onTick }: { title: string; on: boolean; onTick: () => void }) =>
   <button type="button" className="cb" role="checkbox" aria-checked={on} aria-label={title} onClick={onTick} onPointerDown={e => e.stopPropagation()}><i /></button>
 
+/** Opens the thing's link in a new tab. */
+const Go = ({ t }: { t: Task }) => { const to = t.done ? undefined : web(t.link); return to && <a className="go" href={to} target="_blank" rel="noreferrer" aria-label={`Start ${t.title}`} draggable={false} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>Start</a> }
+
 function Row({ title, on, group = '', side, onTick, onOpen, onPress }: { title: string; on: boolean; group?: string; side?: ReactNode; onTick: () => void; onOpen: () => void; onPress?: (e: Press) => void }) {
   return <div className={`k ${group} ${on ? 'done' : ''}`} onPointerDown={onPress}><Tick title={title} on={on} onTick={onTick} /><button className="name" onClick={onOpen}>{title}</button>{side}</div>
 }
@@ -325,7 +329,7 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
     else if (v.kind === 'goal') { put('goal', { id, title, pos: v.pos ?? pos, group: v.group ?? 'me', date: v.date || undefined, done: v.done }); made(id) }
     else {
       const start = v.date ? minutes(from) : undefined, len = start === undefined ? undefined : Math.min(1440 - start, end !== undefined && end > start ? end - start : 60)
-      const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, done: v.done, goal: v.goal, of: v.of, repeat: v.date && !alone ? v.repeat : undefined, remind: v.remind || undefined }
+      const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, link: web(v.link), done: v.done, goal: v.goal, of: v.of, repeat: v.date && !alone ? v.repeat : undefined, remind: v.remind || undefined }
       save(...later ? fromHere(items, id, { ...t, id: crypto.randomUUID(), of: undefined }) : write(t))
     }
     close()
@@ -347,6 +351,10 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
       {v.date && !alone && <div className="f"><span>Repeat</span><div className="week7">{weekOf(today).map((d, i) => { const on = !!v.repeat?.includes(weekday(d)); return <button type="button" key={i} aria-pressed={on} aria-label={`Every ${say(d, { weekday: 'long' })}`} onClick={() => up({ repeat: on ? v.repeat!.filter(x => x !== i) : [...v.repeat ?? [], i].sort() })}>{LETTERS[i]}</button> })}</div></div>}
       {goals.length > 0 && <label className="f"><span>Goal</span><select value={v.goal ?? ''} onChange={x => up({ goal: x.target.value || undefined, group: goals.find(g => g.id === x.target.value)?.group })}><option value="">None</option>{goals.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}</select></label>}
       {!v.goal && <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={g => up({ group: v.group === g ? undefined : g })} /></div>}
+      {(v.group === 'es' || v.link) && <label className="f"><span>Link</span><input className="url" inputMode="url" autoCapitalize="off" spellCheck={false} maxLength={2000} placeholder="Paste a link" value={v.link ?? ''} onChange={x => {
+        x.target.setCustomValidity(x.target.value.trim() && !web(x.target.value) ? "This doesn't look like a link." : '')
+        up({ link: x.target.value })
+      }} /></label>}
       <label className="f"><span>Notes</span><textarea rows={1} maxLength={4000} placeholder="Add a note" value={v.note ?? ''} onChange={x => up({ note: x.target.value })} /></label>
     </>}
     {v.kind === 'goal' && <>

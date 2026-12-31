@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, fromHere, goals, place, range, reminders, shift, since, steps, tasks, weekOf, write, type Task } from './model.ts'
+import { columns, dayOf, fromHere, goals, place, range, reminders, shift, since, steps, tasks, web, weekOf, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { answer, handle, moment, type Db } from '../supabase/functions/mcp/index.ts'
 import { emptyState, leftToSpend, limitFor, type State } from '../../ledger-2027/src/engine.ts'
@@ -78,6 +78,9 @@ test('reminders: messages are sealed and signed the standard way', async () => {
   const [, head, body, sig] = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=/.exec(await sign('https://fcm.googleapis.com/fcm/send/x', await crypto.subtle.exportKey('jwk', keys.privateKey), 'https://a.example', 0))!
   assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, keys.publicKey, bytes(sig), Buffer.from(`${head}.${body}`)))
   eq(JSON.parse(Buffer.from(body, 'base64url').toString()), { aud: 'https://fcm.googleapis.com', exp: 43200, sub: 'https://a.example' })
+})
+test('links: https can be left out, anything else is refused', () => {
+  eq(['youtube.com/watch?v=1', ' https://a.example/b ', 'http://a.example', '', 'course', 'javascript:alert(1)', 'a b.com'].map(v => web(v)), ['https://youtube.com/watch?v=1', 'https://a.example/b', 'http://a.example/', undefined, undefined, undefined, undefined])
 })
 test('hours: overlaps sit side by side, times stay inside the day', () => {
   const c = columns([{ start: 0, len: 60 }, { start: 30, len: 60 }, { start: 60, len: 30 }, { start: 90, len: 30 }])
