@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, fromHere, goals, place, range, reminders, since, steps, tasks, weekOf, write, type Task } from './model.ts'
+import { columns, dayOf, fromHere, goals, place, range, reminders, shift, since, steps, tasks, weekOf, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
+import { answer, handle, moment, type Db } from '../supabase/functions/mcp/index.ts'
 import { seal, sign, to64 } from '../supabase/functions/remind/index.ts'
 import { change, empty, sync, take, type Item, type Local, type Row } from './sync.ts'
 
@@ -207,4 +208,74 @@ test('reminders: kept privately, sent once when due, only to that person', async
   eq(await due(), [['x', 'a'], ['z', 'b']]); eq(await due(), [])
   // A device handed to someone else stops ringing for the first person.
   await device(B, url('a')); await remind(A, [r('x')]); await db.exec(`update planner_reminders set at = now()`); eq(await due(), [])
+})
+
+const NOW = Date.now(), UK = (n: number) => new Date(NOW + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
+/** Claude, talking to a real copy of the planner's database as one person. */
+function claude(uid: string, money: Awaited<ReturnType<Db['money']>> = []) {
+  const spent: unknown[] = []
+  const link: Db = {
+    planner: async after => nums(await as<Row>(uid, 'select id, kind, data, deleted, at, rev from planner_items where rev > $1 order by rev limit 500', [after])),
+    push: c => as(uid, 'select * from planner_push($1::jsonb)', [JSON.stringify(c)]), remind: l => as(uid, 'select planner_remind($1::jsonb)', [JSON.stringify(l)]),
+    money: async () => money, spend: async c => { spent.push(...c) },
+  }
+  const use = async (name: string, args: object) => { const r = await answer({ id: 1, method: 'tools/call', params: { name, arguments: args } }, link) as any; return { text: r.result.content[0].text as string, bad: !!r.result.isError } }
+  return { use, spent, id: async (title: string, args = {}) => new RegExp(`${title}.*\\{id: ([^}]+)\\}`).exec((await use('planner_see', args)).text)?.[1] ?? '' }
+}
+test('claude: what it adds, changes and removes reaches the person\'s devices, and nobody else\'s', async () => {
+  await db.exec('delete from planner_items; delete from planner_reminders')
+  const c = claude(A), d = device(A), other = device(B), day = UK(1)
+  const list = async () => { await d.sync(); return tasks(d.l.items, day, shift(day, 13)) }
+  const made = await c.use('planner_add', { items: [{ title: 'SQL joins', date: day, start: '19:00', end: '20:30', kind: 'Upskilling', remind: 10 }, { title: 'Buy milk' }, { title: 'Walk', type: 'habit' }, { title: 'Run 10k', type: 'goal', date: UK(90) }] })
+  assert.ok(!made.bad, made.text)
+  const sql = (await list()).find(t => t.title === 'SQL joins')!
+  eq([sql.date, sql.start, sql.len, sql.group, sql.remind], [day, 1140, 90, 'es', 10])
+  eq((await db.query<{ title: string; at: Date }>('select title, at from planner_reminders')).rows.map(r => [r.title, r.at.getTime()]), [['SQL joins', moment(day, 1130)]])
+  await other.sync(); eq(Object.keys(other.l.items).some(k => k === sql.id), false)
+  assert.ok((await claude(B).use('planner_change', { id: sql.id, done: true })).bad)
+  await c.use('planner_change', { id: sql.id, done: true, start: '18:00' })
+  const after = (await list()).find(t => t.id === sql.id)!; eq([after.done, after.start, after.len, after.remind], [UK(0), 1080, 90, 10])
+  assert.equal((await db.query('select 1 from planner_reminders')).rows.length, 0)
+  const walk = await c.id('Walk'); await c.use('planner_change', { id: walk, done: true }); await d.sync(); assert.ok(d.l.items[`${walk}:${UK(0)}`])
+  await c.use('planner_remove', { id: await c.id('Buy milk') }); assert.ok(!(await list()).some(t => t.title === 'Buy milk'))
+})
+test('claude: repeating things change for one day, or from a day on', async () => {
+  const c = claude(A), d = device(A), day = UK(1), span = { from: day, to: shift(day, 13) }, every = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  const read = async () => { await d.sync(); return tasks(d.l.items, day, shift(day, 13)).filter(t => t.of) .sort((a, b) => a.date < b.date ? -1 : 1) }
+  await c.use('planner_add', { items: [{ title: 'Stretch', date: day, start: '07:00', repeat: every }] })
+  let on = await read(); assert.equal(on.length, 14); assert.ok((await c.use('planner_see', span)).text.includes(on[3].id))
+  await c.use('planner_change', { id: on[3].id, start: '08:00' }); await c.use('planner_remove', { id: on[4].id })
+  on = await read(); eq([on.length, on[2].start, on[3].start], [13, 420, 480])
+  await c.use('planner_change', { id: `${on[0].of}:${shift(day, 7)}`, later: true, title: 'Yoga' })
+  on = await read(); eq([on.filter(t => t.title === 'Stretch').length, on.filter(t => t.title === 'Yoga').length], [6, 7])
+  await c.use('planner_remove', { id: on.find(t => t.title === 'Yoga')!.id, later: true }); eq((await read()).length, 6)
+})
+test('claude: mistakes are explained and nothing is saved', async () => {
+  const c = claude(A), count = async () => (await db.query('select 1 from planner_items')).rows.length, before = await count()
+  for (const x of [{ date: '2027-02-30' }, { date: 'tomorrow' }, { start: '25:00' }, { start: '10:70' }, { start: '10:00', end: '09:00' }, { end: '10:00' }, { kind: 'Chores' }, { repeat: ['Monday'] }, { remind: 7 }, { goal: 'x' }, { title: '' }])
+    assert.ok((await c.use('planner_add', { items: [{ title: 'Fine' }, { title: 'x', ...x }] })).bad, JSON.stringify(x))
+  assert.ok((await c.use('planner_change', { id: 'nope', done: true })).bad); assert.ok((await c.use('planner_add', { tasks: [] })).bad)
+  assert.equal(await count(), before)
+})
+test('claude: money goes in as pence under a real category', async () => {
+  const rows = [{ kind: 'settings', id: 'main', data: { currency: 'GBP', opening: 0, start: '2026-01-01' } }, { kind: 'cat', id: 'groceries', data: { name: 'Groceries', kind: 'expense' } }, { kind: 'cat', id: 'salary', data: { name: 'Salary', kind: 'income' } },
+    { kind: 'tx', id: '1', data: { date: UK(0), amount: 1250, cat: 'groceries', note: 'Tesco' } }]
+  const c = claude(A, rows), r = await c.use('money_add', { entries: [{ amount: 19.99, category: 'groceries', note: 'Lidl' }, { amount: 5, category: 'Groceries', date: UK(-2) }] })
+  assert.ok(!r.bad, r.text); eq(c.spent.map((x: any) => x.data), [{ date: UK(0), amount: 1999, cat: 'groceries', note: 'Lidl' }, { date: UK(-2), amount: 500, cat: 'groceries', note: 'Groceries' }])
+  for (const x of [{ amount: 0 }, { amount: -5 }, { amount: 1.234 }, { amount: '5' }, { category: 'Food' }, { date: UK(1) }]) assert.ok((await c.use('money_add', { entries: [{ amount: 1, category: 'Groceries', ...x }] })).bad, JSON.stringify(x))
+  assert.equal(c.spent.length, 2); assert.match((await c.use('money_see', {})).text, /Groceries: £12\.50[^]*Tesco £12\.50/)
+})
+test('claude: UK clock changes, and being sent to sign in', async () => {
+  eq([moment('2027-01-10', 600), moment('2027-07-10', 600), moment('2027-03-28', 600)].map(t => new Date(t).toISOString()), ['2027-01-10T10:00:00.000Z', '2027-07-10T09:00:00.000Z', '2027-03-28T09:00:00.000Z'])
+  const real = globalThis.fetch, url = 'https://p.supabase.co', ask = (init?: RequestInit, path = '') => handle(new Request(`http://inside/mcp${path}`, init), url, 'k')
+  globalThis.fetch = async (_, o) => new Response('{}', { status: new Headers(o?.headers).get('authorization') === 'Bearer good' ? 200 : 403 })
+  try {
+    for (const authorization of ['', 'Bearer bad']) { const r = await ask({ method: 'POST', headers: { authorization }, body: '{}' }); assert.equal(r.status, 401); assert.match(r.headers.get('www-authenticate')!, /resource_metadata="https:\/\/p\.supabase\.co\/functions\/v1\/mcp\/\.well-known\/oauth-protected-resource"/) }
+    eq((await (await ask({}, '/.well-known/oauth-protected-resource')).json()).authorization_servers, ['https://p.supabase.co/auth/v1'])
+    const post = (body: string) => ask({ method: 'POST', headers: { authorization: 'Bearer good' }, body })
+    eq((await (await post('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}')).json()).result.protocolVersion, '2025-06-18')
+    eq((await (await post('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')).json()).result.tools.length, 6)
+    assert.equal((await post('{"jsonrpc":"2.0","method":"notifications/initialized"}')).status, 202); eq((await (await post('nonsense')).json()).error.code, -32600)
+    assert.equal((await ask({ headers: { authorization: 'Bearer good' } })).status, 405)
+  } finally { globalThis.fetch = real }
 })

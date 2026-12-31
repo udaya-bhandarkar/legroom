@@ -7,6 +7,9 @@ import type { Row as MoneyRow } from './money.ts'
 import { disk, hooks, save } from './store.ts'
 import { empty, sync, type Api, type Item, type Row } from './sync.ts'
 
+// Claude sends people here to ask if it may connect. Kept aside, because signing in with Google first would lose it.
+const ASK = 'planner-connect', asked = new URLSearchParams(location.search).get('authorization_id')
+if (asked) { sessionStorage.setItem(ASK, asked); history.replaceState(null, '', '/') }
 const back = /[?#&](code|error)=/.test(location.href)
 const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce' } })
 if (back) sb.auth.initialize().then(({ error }) => { history.replaceState(null, '', location.pathname); if (error) say({ note: "Sign-in didn't finish. Please try again." }) })
@@ -198,6 +201,22 @@ function setUser(u: User | null) {
 // Deferred, because the auth client must not be called again from inside this callback.
 sb.auth.onAuthStateChange((_, session) => { setTimeout(() => setUser(session?.user ?? null)) })
 
+export type Asker = { name: string; site: string }
+export const asking = () => !!sessionStorage.getItem(ASK)
+export const stopAsking = () => sessionStorage.removeItem(ASK)
+/** Who wants to connect. Someone already let in goes straight back. */
+export async function whoAsks(): Promise<Asker> {
+  const { data, error } = await sb.auth.oauth.getAuthorizationDetails(sessionStorage.getItem(ASK)!)
+  if (error) { stopAsking(); throw error }
+  if (!('client' in data)) { stopAsking(); location.assign(data.redirect_url); return new Promise(() => {}) }
+  return { name: data.client.name, site: new URL(data.redirect_uri).host }
+}
+/** Answers, then goes back to the one asking. */
+export async function letIn(yes: boolean) {
+  const id = sessionStorage.getItem(ASK)!, { error } = await (yes ? sb.auth.oauth.approveAuthorization(id) : sb.auth.oauth.denyAuthorization(id))
+  if (error) throw error
+  stopAsking()
+}
 export async function signIn() {
   const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } })
   if (error) say({ note: "Google sign-in couldn't start. Please try again." })

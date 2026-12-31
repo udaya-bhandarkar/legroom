@@ -39,3 +39,13 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 ## Logo
 
 Built like Headroom's: a white body part, an amber bar, and the gap between them. Headroom is a head under a ceiling; Legroom is a bent leg behind the seat in front. Same margins, bar and gap, with green in place of blue. The icon in `public/sw.js` is a 96px copy.
+
+## Claude
+
+One connector for both apps, because Claude's free plan allows one. It is the Edge Function `supabase/functions/mcp`, it uses Legroom's own rules from `src/model.ts`, and Headroom's code is untouched.
+
+- Sign-in is Supabase's OAuth server with the person's existing Google account. The approval box is in Legroom at `/connect`. No open registration: Claude is added by hand as the only app, as a public client with no secret, returning to `https://claude.ai/api/mcp/auth_callback`.
+- The function checks every request itself, so Verify JWT is off for it. Everything it reads and writes goes through the person's own sign-in and the usual database rules.
+- Headroom entries can be added but not changed or deleted, because Headroom keeps no copy of what is deleted.
+- Dates and times are UK ones.
+- Deploy by pasting `npx rolldown supabase/functions/mcp/index.ts --format esm --minify --platform neutral`.

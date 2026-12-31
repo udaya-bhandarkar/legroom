@@ -91,11 +91,10 @@ export function dayOf(ts: Task[], date: string, today: string) {
 /** How long before a timed thing to be reminded, in minutes. Unset is at the start. */
 export const REMIND = [[0, 'At the start'], [5, '5 minutes before'], [10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [1440, 'The day before'], [-1, 'Never']] as const
 export type Reminder = { tag: string; at: number; title: string; body: string }
-/** Reminders for the next 30 days, soonest first. */
-export function reminders(items: Items, now = new Date()): Reminder[] {
-  const today = localToday(now)
+/** Reminders for the next 30 days, soonest first. `moment` turns a day and minute into a real time, in this device's zone unless told otherwise. */
+export function reminders(items: Items, now = new Date(), today = localToday(now), moment = (date: string, minute: number) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d, 0, minute).getTime() }): Reminder[] {
   return tasks(items, today, shift(today, 31)).filter(isTimed).flatMap(t => {
-    const before = t.remind ?? 0, [y, m, d] = t.date.split('-').map(Number), at = new Date(y, m - 1, d, 0, t.start).getTime() - before * 6e4
+    const before = t.remind ?? 0, at = moment(t.date, t.start) - before * 6e4
     if (t.done || before < 0 || at <= now.getTime() || at > now.getTime() + 30 * DAY) return []
     return [{ tag: t.id, at, title: t.title, body: before === 0 ? `Now, until ${clock((t.start + t.len) % 1440)}` : before === 1440 ? `Tomorrow at ${clock(t.start)}` : `At ${clock(t.start)}` }]
   }).sort((a, b) => a.at - b.at).slice(0, 300)

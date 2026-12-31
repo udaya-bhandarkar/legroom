@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
-import { addCalendar, removeCalendar, ringOff, ringOn, signIn, signOut, useCloud } from './cloud.ts'
+import { addCalendar, asking, letIn, removeCalendar, ringOff, ringOn, signIn, signOut, stopAsking, useCloud, whoAsks, type Asker } from './cloud.ts'
 import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
@@ -37,7 +37,7 @@ export function App() {
   const now = useNow(), today = localToday(now), minute = now.getHours() * 60 + now.getMinutes()
   const { items } = useLocal(), cloud = useCloud(), fail = useFail()
   const [picked, setPicked] = useState(''), [view, setView] = useState<'list' | 'hours'>('list')
-  const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false), [meet, setMeet] = useState<Meet | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false), [connect, setConnect] = useState(asking), [meet, setMeet] = useState<Meet | null>(null)
   const [undo, setUndo] = useState<{ text: string; back: () => void } | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null), [goal, setGoal] = useState('')
   const [tab, setTab] = useState(() => (TABS.map(([t]) => t).find(t => location.hash === `#${t.toLowerCase()}`) ?? 'Day') as Tab), PX = HOUR[tab]
@@ -218,6 +218,7 @@ export function App() {
       <div className="f"><span>From</span><span className={`pill ${meet.group}`}>{meet.cal}</span></div>
     </Sheet>}
     {account && <Account close={() => setAccount(false)} />}
+    {connect && <Connect close={() => { stopAsking(); setConnect(false) }} />}
   </>
 }
 
@@ -373,6 +374,19 @@ function Account({ close }: { close: () => void }) {
     {c.email && <Ring on={c.ring} />}
     {c.email && <Calendars />}
     <div className="acts">{c.email ? <button className="btn" onClick={signOut}>Sign out</button> : <button className="btn dk" onClick={signIn}>Sign in with Google</button>}<span className="gap" /><button className="btn" onClick={close}>Close</button></div>
+  </Sheet>
+}
+
+/** Asks before letting Claude see and change things. */
+function Connect({ close }: { close: () => void }) {
+  const { email } = useCloud(), [who, setWho] = useState<Asker | null>(null), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
+  useEffect(() => { if (email) whoAsks().then(setWho, () => setNote('This request has expired. Go back and connect again.')) }, [email])
+  const reply = (yes: boolean) => { setBusy(true); letIn(yes).catch(() => { setBusy(false); setNote("That didn't work. Go back and connect again.") }) }
+  return <Sheet close={close} label="Connect">
+    <div className="title"><b>{who ? `Let ${who.name} connect?` : 'Connect'}</b></div>
+    <p>{note || (!email ? 'Sign in first, with the same Google account as Headroom.' : who ? `It could see, add and change things in Legroom, and see and add entries in Headroom, as ${email}. You will go back to ${who.site}.` : 'Checking…')}</p>
+    <div className="acts">{!email ? <button className="btn dk" onClick={signIn}>Sign in with Google</button> : who && !note && <button className="btn dk" disabled={busy} onClick={() => reply(true)}>Allow</button>}<span className="gap" />
+      <button className="btn" disabled={busy} onClick={() => who && !note ? reply(false) : close()}>{who && !note ? "Don't allow" : 'Close'}</button></div>
   </Sheet>
 }
 
