@@ -37,6 +37,16 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 - Online at https://legroom-planner.vercel.app, on Vercel's free plan. Every push to `main` goes live.
 - This repo and Headroom's are public. Names and amounts in tests and pictures are made up; never put real ones in.
 
+## Google Calendar, both ways (1 January 2027)
+
+- Connecting makes a calendar called Legroom in the person's own Google account. Things with a time go there, and changes made there come back. The main calendar is only read, and its events show on the hours. Nothing in it is ever changed, and the Legroom calendar can be hidden or deleted in one go.
+- That split also keeps Google's permission small: Legroom may change only calendars it made itself.
+- The function `gcal` does it, every five minutes and straight after a change made in Legroom. It keeps how each thing looked when both sides last agreed, so it knows which side changed. A new title on one side and a new time on the other are both kept; for the same part, the newest wins. Something deleted on either side goes from both.
+- From a week ago to a year ahead. Repeating things go 30 days ahead, as single events, so one day can be moved or deleted in Google on its own. Repeating events made in the Legroom calendar come in the same way.
+- The to-do list, goals, habits, ticks and colours stay in Legroom. Taking the time off something already in Google makes it an all-day event there.
+- If Google can't be reached, refuses, or the Legroom calendar is gone, nothing is deleted in Legroom.
+- Calendars added by link still work, for calendars that belong to someone else. Adding the main calendar both ways shows its events twice.
+
 ## Logo
 
 Built like Headroom's: a white body part, an amber bar, and the gap between them. Headroom is a head under a ceiling; Legroom is a bent leg behind the seat in front. Same margins, bar and gap, with green in place of blue. The icon in `public/sw.js` is a 96px copy.

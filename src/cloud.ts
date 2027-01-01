@@ -2,7 +2,8 @@
 import { useSyncExternalStore } from 'react'
 import { createClient, type User } from '@supabase/supabase-js'
 import { readCalendar, type Calendar } from './calendar.ts'
-import { cals, reminders, type Cal } from './model.ts'
+import { GOOGLE_CAL, readEvents, type Happening } from './google.ts'
+import { cals, localToday, reminders, shift, type Cal } from './model.ts'
 import type { Row as MoneyRow } from './money.ts'
 import { disk, hooks, save } from './store.ts'
 import { empty, sync, type Api, type Item, type Row } from './sync.ts'
@@ -12,6 +13,12 @@ const ASK = 'planner-connect', asked = new URLSearchParams(location.search).get(
 if (asked) { sessionStorage.setItem(ASK, asked); history.replaceState(null, '', '/') }
 const reply = new URLSearchParams(location.hash.slice(1)), back = reply.has('id_token') || reply.has('error')
 if (back) history.replaceState(null, '', location.pathname)
+// Back from letting Legroom use Google Calendar. Taken out of the address before the sign-in below can mistake it for its own.
+const PASS = 'planner-gcal', here = new URLSearchParams(location.search), passed = here.has('state') && here.get('state') === localStorage.getItem(PASS)
+let pass = passed ? here.get('code') : null
+/** The account box opens on coming back, to say how it went. */
+export const backFromGoogle = passed
+if (passed) { localStorage.removeItem(PASS); history.replaceState(null, '', '/') }
 const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_KEY, { auth: { flowType: 'pkce' } })
 /** Goes to Google and comes straight back here, so its page names this site and not the storage behind it. The token that
  *  comes back only works with the secret kept in this browser. Both addresses must be listed for this client in Google Cloud. */
@@ -33,10 +40,10 @@ async function fromGoogle(token: string | null) {
 if (back) fromGoogle(reply.get('id_token')).catch(() => false).then(ok => { if (!ok) say({ note: "Sign-in didn't finish. Please try again." }) })
 
 type Kind = 'off' | 'syncing' | 'synced' | 'offline' | 'problem' | 'other'
-export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[]; calendars: Record<string, Calendar>; calFail: string[]; ring: boolean }
+export type Cloud = { kind: Kind; email: string; note: string; money: MoneyRow[]; calendars: Record<string, Calendar>; calFail: string[]; google: string; ring: boolean }
 const MONEY = 'planner-money'
 const kept = (): MoneyRow[] => { try { return JSON.parse(localStorage.getItem(MONEY) ?? '[]') } catch { return [] } }
-let now: Cloud = { kind: 'off', email: '', note: '', money: kept(), calendars: {}, calFail: [], ring: false }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
+let now: Cloud = { kind: 'off', email: '', note: '', money: kept(), calendars: {}, calFail: [], google: passed && !pass ? 'Google Calendar was not connected.' : passed ? 'Connecting Google Calendar…' : '', ring: false }, user = '', busy = false, again = false, stop = () => {}, timer: ReturnType<typeof setTimeout> | undefined
 const seers = new Set<() => void>()
 const say = (n: Partial<Cloud>) => { now = { ...now, ...n }; seers.forEach(f => f()) }
 export const useCloud = () => useSyncExternalStore(f => { seers.add(f); return () => { seers.delete(f) } }, () => now)
@@ -66,17 +73,50 @@ async function money(me: string) {
 // Calendar files are kept in the browser's cache so they open offline too.
 const file = (id: string) => `/calendar/${encodeURIComponent(id)}`
 const saved = 'planner-calendars', fetched = new Map<string, number>()
-const known = (id: string, text: string) => say({ calendars: { ...now.calendars, [id]: readCalendar(text) }, calFail: now.calFail.filter(x => x !== id) })
+const known = (id: string, text: string) => say({ calendars: { ...now.calendars, [id]: id === GOOGLE_CAL ? readEvents(JSON.parse(text)) : readCalendar(text) }, calFail: now.calFail.filter(x => x !== id) })
 const opened = (async () => {
   if (!disk.read().user) return
   const store = await caches.open(saved)
   for (const c of cals(disk.read().items)) { const hit = await store.match(file(c.id)); if (hit) known(c.id, await hit.text()) }
 })().catch(e => console.error('Saved calendars', e))
 async function pullCalendar(me: string, id: string) {
-  const text = await call<string | null>(me, () => sb.rpc('planner_calendar', { id }))
+  const text = id === GOOGLE_CAL ? await googleEvents(me) : await call<string | null>(me, () => sb.rpc('planner_calendar', { id }))
   if (!text) throw Error('No such calendar')
   known(id, text); fetched.set(id, Date.now())
   await (await caches.open(saved)).put(file(id), new Response(text)).catch(() => {})
+}
+/** Asks the function that looks after Google Calendar. */
+async function gcal(me: string, body: object) {
+  const { data: { session } } = await sb.auth.getSession()
+  if (session?.user.id !== me) throw Error('signed out')
+  const { data, error } = await sb.functions.invoke('gcal', { body })
+  if (error) throw error
+  return data as { on?: boolean; trouble?: string | null; events?: Happening[] }
+}
+/** From five weeks ago to five months ahead. */
+async function googleEvents(me: string) {
+  const today = localToday(), { events, trouble } = await gcal(me, { action: 'events', from: shift(today, -35), to: shift(today, 150) })
+  if (trouble === 'calendar') say({ google: 'The Legroom calendar was deleted in Google, so nothing is being sent there. To make a new one, remove Google Calendar here and connect it again.' })
+  return events ? JSON.stringify(events) : null
+}
+/** Goes to Google to ask for the calendar, and comes back here. */
+export function connectGoogle() {
+  const state = crypto.randomUUID()
+  localStorage.setItem(PASS, state)
+  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: GOOGLE, redirect_uri: `${location.origin}/`, response_type: 'code', access_type: 'offline', prompt: 'consent', login_hint: now.email, state,
+    scope: 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.owned.readonly' })}`)
+}
+/** Finishes connecting, once signed in. */
+async function finishGoogle(me: string) {
+  const code = pass
+  if (!code) return
+  pass = null
+  const r = await gcal(me, { action: 'connect', code, redirect: `${location.origin}/` }).catch(e => { console.error('Google Calendar', e); return null })
+  if (!r?.on) return say({ google: r?.trouble === 'boxes' ? 'Google Calendar needs both boxes ticked on the Google page. Please try again.' : "Google Calendar couldn't be connected. Please try again." })
+  fetched.delete(GOOGLE_CAL)
+  const old = disk.read().items[GOOGLE_CAL]
+  save({ id: GOOGLE_CAL, kind: 'settings', data: { name: 'Google Calendar', group: 'me', ...old?.data, on: true }, deleted: false })
+  say({ google: 'Google Calendar is connected. Things with a time show in a calendar called Legroom there, within a few minutes.' })
 }
 /** Google's copy is fetched again every ten minutes. */
 async function calendars(me: string) {
@@ -101,7 +141,7 @@ export async function addCalendar(link: string, group: string): Promise<string> 
   }
 }
 export async function removeCalendar({ id, ...data }: Cal): Promise<string> {
-  try { await call(user, () => sb.rpc('planner_remove_calendar', { id })) } catch { return "That couldn't be removed. Try again when you're online." }
+  try { await (id === GOOGLE_CAL ? gcal(user, { action: 'off' }) : call(user, () => sb.rpc('planner_remove_calendar', { id }))) } catch { return "That couldn't be removed. Try again when you're online." }
   save({ id, kind: 'settings', data, deleted: true })
   await (await caches.open(saved)).delete(file(id)).catch(() => {})
   return ''
@@ -181,6 +221,7 @@ async function run() {
   if (busy) { again = true; return }
   busy = true
   const me = user
+  let sent = false
   try {
     do {
       again = false
@@ -189,6 +230,7 @@ async function run() {
         const owner = disk.read().user
         if (owner && owner !== me) return false
         if (!owner) disk.update(l => ({ ...l, user: me }))
+        sent ||= disk.read().unsent.length > 0
         await sync(apiFor(me), disk)
         return true
       })
@@ -198,6 +240,9 @@ async function run() {
     await money(me).catch(e => console.error('Headroom bills', e))
     if (canRing()) keepRing(me).catch(e => console.error('Reminders', e))
     if (disk.read().user === me) await remind(me).catch(e => console.error('Reminders', e))
+    await finishGoogle(me)
+    // Google hears about changes made here straight away. Anything missed goes with the next sync, every five minutes.
+    if (sent && cals(disk.read().items).some(c => c.id === GOOGLE_CAL)) gcal(me, { action: 'sync' }).catch(e => console.error('Google Calendar', e))
     await calendars(me)
   } catch (e) { if (me === user) say(trouble(e)) }
   busy = false
@@ -255,7 +300,7 @@ export async function signOut() {
       if (mine) disk.update(empty)
       localStorage.removeItem(MONEY)
       await caches.delete(saved); fetched.clear()
-      say({ money: [], calendars: {}, calFail: [], note: '' })
+      say({ money: [], calendars: {}, calFail: [], google: '', note: '' })
     })
   } catch { say({ note: "Not signed out, because your latest changes haven't reached your account yet." }) }
 }

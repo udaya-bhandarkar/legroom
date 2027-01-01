@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
-import { addCalendar, asking, letIn, removeCalendar, ringOff, ringOn, signIn, signOut, stopAsking, useCloud, whoAsks, type Asker } from './cloud.ts'
+import { addCalendar, asking, backFromGoogle, connectGoogle, letIn, removeCalendar, ringOff, ringOn, signIn, signOut, stopAsking, useCloud, whoAsks, type Asker } from './cloud.ts'
 import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, web, weekday, weekOf, whole, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
+import { GOOGLE_CAL } from './google.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 import type { Items } from './sync.ts'
@@ -39,7 +40,7 @@ export function App() {
   const now = useNow(), today = localToday(now), minute = now.getHours() * 60 + now.getMinutes()
   const { items } = useLocal(), cloud = useCloud(), fail = useFail()
   const [picked, setPicked] = useState(''), [view, setView] = useState<'list' | 'hours'>('list')
-  const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(false), [connect, setConnect] = useState(asking), [meet, setMeet] = useState<Meet | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null), [account, setAccount] = useState(backFromGoogle), [connect, setConnect] = useState(asking), [meet, setMeet] = useState<Meet | null>(null)
   const [undo, setUndo] = useState<{ text: string; back: () => void } | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null), [goal, setGoal] = useState('')
   const [tab, setTab] = useState(() => (TABS.map(([t]) => t).find(t => location.hash === `#${t.toLowerCase()}`) ?? 'Day') as Tab), PX = HOUR[tab]
@@ -417,7 +418,7 @@ function Ring({ on }: { on: boolean }) {
 const Pills = ({ value, set }: { value: string; set: (g: string) => void }) => <div className="pills">{GROUPS.map(([g, t]) => <button type="button" key={g} className={`pill ${g}`} aria-pressed={value === g} onClick={() => set(g)}>{t}</button>)}</div>
 
 function Calendars() {
-  const { items } = useLocal(), { calFail } = useCloud(), list = cals(items)
+  const { items } = useLocal(), { calFail, google } = useCloud(), list = cals(items), linked = list.some(c => c.id === GOOGLE_CAL)
   const [adding, setAdding] = useState(false), [link, setLink] = useState(''), [group, setGroup] = useState('work'), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true)
@@ -428,6 +429,7 @@ function Calendars() {
   return <>
     <h2>Calendars</h2>
     {list.map(c => <div className={`cal ${c.group}`} key={c.id}><u /><span className="name">{c.name}{calFail.includes(c.id) && <small> Not updating</small>}</span>
+      {c.id === GOOGLE_CAL && calFail.includes(c.id) && <button className="clear" onClick={connectGoogle}>Connect again</button>}
       <button className="clear" onClick={async () => setNote(await removeCalendar(c))}>Remove</button>
       <button className="sw" role="switch" aria-checked={c.on} aria-label={`Show ${c.name}`} onClick={() => { const { id, ...data } = c; save({ id, kind: 'settings', data: { ...data, on: !c.on }, deleted: false }) }} /></div>)}
     {adding ? <form onSubmit={submit}>
@@ -435,7 +437,11 @@ function Calendars() {
       <label className="f"><span>Link</span><input value={link} required autoFocus autoComplete="off" spellCheck={false} placeholder="https://calendar.google.com/…" onChange={e => setLink(e.target.value)} /></label>
       <div className="f"><span>Kind</span><Pills value={group} set={setGroup} /></div>
       <div className="acts"><span className="gap" /><button type="button" className="btn" onClick={() => { setAdding(false); setNote('') }}>Cancel</button><button className="btn dk" disabled={busy}>{busy ? 'Adding…' : 'Add'}</button></div>
-    </form> : <button className="k add more" onClick={() => setAdding(true)}><span>+</span>Add a Google calendar</button>}
+    </form> : <>
+      {!linked && <button className="k add more" onClick={connectGoogle}><span>+</span>Connect Google Calendar</button>}
+      <button className="k add more" onClick={() => setAdding(true)}><span>+</span>Add a calendar by link</button>
+    </>}
+    {google && <p role="status">{google}</p>}
     {note && <p role="alert">{note}</p>}
   </>
 }
