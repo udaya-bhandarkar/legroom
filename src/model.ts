@@ -76,6 +76,9 @@ export function fromHere(items: Items, id: string, next: Task | null): Change[] 
     ...next?.repeat?.length ? later.filter(i => i.id !== id && (i.deleted || i.data.done)).map(i => row(dayIn(next, i.id.slice(cut + 1)), true)) : [],
   ]
 }
+/** Deletes a series and every day of it, finished ones too. */
+export const whole = (items: Items, series: string): Change[] =>
+  Object.values(items).filter(i => i.kind === 'task' && !i.deleted && (i.id === series || i.data.of === series)).map(({ id, kind, data }) => ({ id, kind, data, deleted: true }))
 /** A goal's steps, soonest first, with undated ones at the end. */
 export const steps = (ts: Task[], goal: string) => ts.filter(t => t.goal === goal).sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : (a.start ?? -1) - (b.start ?? -1) || byPos(a, b))
 export const habits = (items: Items) => all<Habit>(items, 'habit').sort(byPos)

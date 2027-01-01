@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { readCalendar } from './calendar.ts'
-import { columns, dayOf, fromHere, goals, place, range, reminders, shift, since, steps, tasks, web, weekOf, write, type Task } from './model.ts'
+import { columns, dayOf, fromHere, goals, place, range, reminders, shift, since, steps, tasks, web, weekOf, whole, write, type Task } from './model.ts'
 import { due, lastWorkday, type Row as Money } from './money.ts'
 import { answer, handle, moment, type Db } from '../supabase/functions/mcp/index.ts'
 import { emptyState, leftToSpend, limitFor, type State } from '../../ledger-2027/src/engine.ts'
@@ -58,6 +58,8 @@ test('repeats: days come from the series, and one day or all later ones can chan
   eq(on('2027-01-04', '2027-03-31').length, 5)
   save(fromHere(l.items, 'n:2027-01-12', null))
   eq(on('2027-01-04', '2027-03-31'), ['01-05 A done', '01-09 A', '01-22 A done'])
+  save(whole(l.items, 's'))
+  eq(on('2027-01-04', '2027-03-31'), [])
 })
 test('reminders: what is coming up, in local time, with done and silenced things left out', () => {
   const item = (t: Task): [string, Item] => [t.id, { id: t.id, kind: 'task', data: (({ id: _, ...d }) => d)(t), deleted: false, at: 1 }]

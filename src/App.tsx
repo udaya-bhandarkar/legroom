@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, type PointerEvent as Press, type ReactNode } from 'react'
 import type { Meeting } from './calendar.ts'
 import { addCalendar, asking, letIn, removeCalendar, ringOff, ringOn, signIn, signOut, stopAsking, useCloud, whoAsks, type Asker } from './cloud.ts'
-import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, web, weekday, weekOf, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
+import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, web, weekday, weekOf, whole, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 import type { Items } from './sync.ts'
@@ -319,7 +319,7 @@ const LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (goal: string) => void; e: Editing; today: string; goals: Goal[]; items: Items; close: () => void; pos: number; removed: (back: () => void, text?: string) => void }) {
   const [v, set] = useState(e), [from, setFrom] = useState(field(e.start)), [to, setTo] = useState(field(e.start === undefined ? undefined : e.start + (e.len ?? 60)))
   // One day of a series can be changed alone, or with every later one.
-  const series = e.of && items[e.of] && !items[e.of].deleted ? items[e.of].data as Task : undefined, [later, setLater] = useState(false), alone = !!series && !later
+  const series = e.of && items[e.of] && !items[e.of].deleted ? items[e.of].data as Task : undefined, [later, setLater] = useState(false), [asking, setAsking] = useState(false), alone = !!series && !later
   const start = minutes(from), end = minutes(to), up = (n: Partial<Editing>) => set({ ...v, ...n })
   function submit(ev: FormEvent) {
     ev.preventDefault()
@@ -331,6 +331,18 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
       const start = v.date ? minutes(from) : undefined, len = start === undefined ? undefined : Math.min(1440 - start, end !== undefined && end > start ? end - start : 60)
       const t: Task = { id, title, date: v.date, pos: v.pos ?? pos, start, len, group: v.group, note: v.note?.trim() || undefined, link: web(v.link), done: v.done, goal: v.goal, of: v.of, repeat: v.date && !alone ? v.repeat : undefined, remind: v.remind || undefined }
       save(...later ? fromHere(items, id, { ...t, id: crypto.randomUUID(), of: undefined }) : write(t))
+    }
+    close()
+  }
+  function remove(which: 'one' | 'later' | 'all' = 'one') {
+    // A goal takes its unfinished steps with it. Finished ones stay on their days.
+    const { kind, id, ...data } = e, left = kind === 'goal' ? saved(items).filter(t => t.goal === id && !t.done) : []
+    if (which === 'later') removed(save(...fromHere(items, id!, null)), 'This and later ones deleted')
+    else if (which === 'all') removed(save(...whole(items, e.of!)), 'All of them deleted')
+    else {
+      const back = save({ id: id!, kind, data, deleted: true }, ...left.map(({ id, ...data }) => ({ id, kind: 'task' as const, data, deleted: true })))
+      // A day that was never saved has nothing to go back to, so it is saved now.
+      removed(series && !items[id!] ? () => { put('task', { ...data, id: id! } as Task) } : back, left.length ? `Goal and ${left.length} step${left.length === 1 ? '' : 's'} deleted` : undefined)
     }
     close()
   }
@@ -361,17 +373,10 @@ function Editor({ e, today, goals, items, made, close, pos, removed }: { made: (
       <label className="f"><span>By</span><input type="date" value={v.date} min="2000-01-01" max="2099-12-31" onChange={x => up({ date: x.target.value })} /></label>
       <div className="f"><span>Kind</span><Pills value={v.group ?? ''} set={group => up({ group })} /></div>
     </>}
-    <div className="acts">{v.id && <button type="button" className="btn del" onClick={() => {
-      // A goal takes its unfinished steps with it. Finished ones stay on their days.
-      const { kind, id, ...data } = e, left = kind === 'goal' ? saved(items).filter(t => t.goal === id && !t.done) : []
-      if (later) removed(save(...fromHere(items, id!, null)), 'This and later ones deleted')
-      else {
-        const back = save({ id: id!, kind, data, deleted: true }, ...left.map(({ id, ...data }) => ({ id, kind: 'task' as const, data, deleted: true })))
-        // A day that was never saved has nothing to go back to, so it is saved now.
-        removed(series && !items[id!] ? () => { put('task', { ...data, id: id! } as Task) } : back, left.length ? `Goal and ${left.length} step${left.length === 1 ? '' : 's'} deleted` : undefined)
-      }
-      close()
-    }}>Delete</button>}<span className="gap" /><button className="btn dk">Save</button></div>
+    {asking ? <div className="ask" role="group" aria-label="Delete which ones?">
+      <div>Delete which ones?<button type="button" className="clear" onClick={() => setAsking(false)}>Cancel</button></div>
+      <div className="acts">{([['one', 'Only this one'], ['later', 'This and later'], ['all', 'All']] as const).map(([w, t], i) => <button type="button" key={w} autoFocus={!i} className="btn del" onClick={() => remove(w)}>{t}</button>)}</div>
+    </div> : <div className="acts">{v.id && <button type="button" className="btn del" onClick={() => series ? setAsking(true) : remove()}>Delete</button>}<span className="gap" /><button className="btn dk">Save</button></div>}
   </form></Sheet>
 }
 
