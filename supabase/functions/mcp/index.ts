@@ -8,6 +8,9 @@ import { changes, fromRecords, type Base } from '../../../../ledger-2027/src/syn
 import { counts, goalNote, goalPlan, goalSaved as total, monthOf, PERIODS, readPlan, tracked, type Goal as Pot, type Period } from '../../../../ledger-2027/src/goals.ts'
 import { due, type Row as Money } from '../../../src/money.ts'
 import { change, empty, take, type Item, type Items, type Row } from '../../../src/sync.ts'
+import { readEvents, type Happening } from '../../../src/google.ts'
+import { moment, wall } from '../../../src/uk.ts'
+export { moment }
 
 /** What the tools may do to the storage. Every call is made with the person's own sign-in, so the database's rules apply. */
 export type Db = {
@@ -20,23 +23,17 @@ export type Db = {
   saving(after: number): Promise<(Money & { rev: number })[]>
   /** Everything in Headroom, a page at a time. */
   ledger(after: number): Promise<(Money & { rev: number })[]>
+  /** The gcal function, which looks after Google Calendar. */
+  google(ask: object): Promise<Google>
   /** Saves changes to Headroom. `base` is the revision a thing had when it was read, or null if it is new. */
   spend(changes: { kind: 'settings' | 'cat' | 'tx' | 'rec' | 'goal' | 'save'; id: string; data: object; deleted: boolean; base: number | null }[]): Promise<unknown>
 }
+type Google = { on?: boolean; events?: Happening[]; synced?: string | null; trouble?: string | null; sent?: number; got?: number; more?: boolean; busy?: boolean }
 type Args = Record<string, any>
 class Wrong extends Error {}
 const wrong = (m: string): never => { throw new Wrong(m) }
 
 // ---------- dates and times, in the UK wherever the server is ----------
-const ZONE = 'Europe/London'
-const wall = (t: number) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(t).map(x => [x.type, x.value]))
-  return { date: `${p.year}-${p.month}-${p.day}`, minute: +p.hour * 60 + +p.minute }
-}
-export const moment = (date: string, minute: number) => {
-  const plain = idx(date) * 864e5 + minute * 6e4, w = wall(plain)
-  return plain - (idx(w.date) * 864e5 + w.minute * 6e4 - plain)
-}
 const day = (v: unknown, name = 'date') => typeof v === 'string' && /^20\d\d-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) && shift(v, 0) === v ? v : wrong(`${name} must be a real date like 2027-01-31.`)
 const time = (v: unknown, name: string) => { const m = typeof v === 'string' ? minutes(v.padStart(5, '0')) : undefined; return m !== undefined && m < 1440 && +String(v).slice(-2) < 60 ? m : wrong(`${name} must be a time like 19:00.`) }
 const words = (v: unknown, name: string, max: number) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : wrong(`${name} must be 1 to ${max} characters.`)
@@ -84,17 +81,29 @@ async function see(db: Db, a: Args, now: number) {
   const today = wall(now).date, from = a.from === undefined ? today : day(a.from, 'from'), to = a.to === undefined ? from : day(a.to, 'to')
   if (to < from || idx(to) - idx(from) > 30) wrong('Ask for between 1 and 31 days.')
   const items = await load(db), ts = tasks(items, from < today ? from : today, to), out = [`Today is ${long(today)}, ${clock(wall(now).minute)} in the UK.`]
+  // The planner is still worth showing when Google can't be reached.
+  const google: Google = await db.google({ action: 'events', from, to }).catch(e => { console.error('Google', e); return { trouble: 'other' } }), events = readEvents(google.events ?? [], wall)
   const bills = due(await db.money(from, to), from, to), hs = habits(items), gs = goals(items)
   for (let d = from; d <= to; d = shift(d, 1)) {
     const p = dayOf(ts, d, today), b = bills.filter(x => x.date === d), kept = hs.filter(h => { const i = items[tickId(h.id, d)]; return i && !i.deleted })
-    out.push(`\n${long(d)}`, ...p.timed.map(line), ...p.todo.map(line), ...p.carried.map(t => `${line(t)} carried over from ${t.date}`),
+    const meets = events.on(d)
+    out.push(`\n${long(d)}`, ...meets.map(m => `- ${m.start === undefined ? 'All day' : `${clock(m.start)} to ${clock(m.start + m.len!)}`} ${m.title}${m.where ? `, at ${m.where}` : ''} (Google Calendar)`), ...p.timed.map(line), ...p.todo.map(line), ...p.carried.map(t => `${line(t)} carried over from ${t.date}`),
       ...kept.length ? [`Habits done: ${kept.map(h => h.title).join(', ')}`] : [], ...b.map(x => `- ${x.pay ? 'Payday' : 'Bill'}: ${x.name} ${x.amount}`))
-    if (!p.timed.length && !p.todo.length && !p.carried.length && !b.length) out.push('Nothing planned.')
+    if (!p.timed.length && !p.todo.length && !p.carried.length && !b.length && !meets.length) out.push('Nothing planned.')
   }
   if (hs.length) out.push('\nHabits', ...hs.map(h => `- ${h.title} {id: ${h.id}}`))
   if (gs.length) out.push('\nGoals', ...gs.flatMap(g => [`- [${g.done ? 'x' : ' '}] ${g.title}${g.date ? `, by ${g.date}` : ''} {id: ${g.id}}`, ...ts.filter(t => t.goal === g.id && !t.date).map(t => `  ${line(t)}, no day yet`)]))
-  out.push("\nEvents from the person's Google Calendar are not included here.")
+  out.push(google.events ? "\nEvents marked Google Calendar are from the person's main calendar. They can't be changed here." : google.trouble ? "\nEvents from the person's Google Calendar are missing, because it couldn't be read just now." : "\nEvents from the person's Google Calendar are not included here, because it isn't connected. They can connect it in Legroom, in the account box.")
   return out.join('\n')
+}
+
+const TROUBLE: Record<string, string> = { signin: 'Google needs the person to connect again, in Legroom\'s account box.', calendar: 'The Legroom calendar was deleted in Google. Connecting again in Legroom\'s account box makes a new one.', setup: 'The Google Calendar setup for Legroom is not finished.' }
+async function syncNow(db: Db) {
+  const r = await db.google({ action: 'sync' })
+  if (!r.on) return "Google Calendar isn't connected. The person can connect it in Legroom, in the account box."
+  if (r.busy) return 'A sync is already running. It happens by itself every five minutes.'
+  if (r.trouble) return `The sync didn't finish. ${TROUBLE[r.trouble] ?? 'It will be tried again in a few minutes.'}`
+  return `Synced with Google Calendar. Changes sent to Google: ${r.sent}. Changes brought into Legroom: ${r.got}.${r.more ? ' There is more to send, which will follow in the next few minutes.' : ''}`
 }
 
 async function add(db: Db, a: Args, now: number) {
@@ -355,6 +364,7 @@ const TOOLS: { name: string; title: string; description: string; inputSchema: ob
   { name: 'planner_change', title: 'Change something in the planner', run: alter, annotations: { ...adds, destructiveHint: true }, description: 'Changes, moves or ticks off one task, habit or goal. Get its id from planner_see. Only what is given changes. For a habit, done marks it for the date given, or today.',
     inputSchema: obj({ id: str('From planner_see.'), title: str('New title.'), date: DATE, start: { type: ['string', 'null'], description: '24-hour UK time, like 19:00. null takes the time away.' }, end: END, kind: KIND, remind: AHEAD, note: str('Empty removes the note.'), done: { type: 'boolean' }, later: LATER }, ['id']) },
   { name: 'planner_remove', title: 'Remove from the planner', run: remove, annotations: { ...adds, destructiveHint: true }, description: 'Removes one task or habit. Get its id from planner_see. Only use it when the person asks for something to be removed.', inputSchema: obj({ id: str('From planner_see.'), later: LATER }, ['id']) },
+  { name: 'planner_sync', title: 'Sync with Google Calendar', run: syncNow, annotations: { ...adds, openWorldHint: true }, description: 'Syncs Legroom with the Legroom calendar in the person\'s Google account now, and says how it went. This happens by itself every five minutes, so only use it when the person asks, or to check whether syncing works.', inputSchema: obj({}) },
   { name: 'money_see', title: 'See a month of spending', run: month, annotations: reads, description: 'Shows one month in Headroom, the budget: what is left to spend (salary, less planned savings, less spending), totals by category, bills and pay still to come, entries, and the category names.', inputSchema: obj({ month: str('YYYY-MM. This month if left out.') }) },
   { name: 'money_add', title: 'Add spending or income', run: spend, annotations: adds, description: 'Records money spent or received in Headroom. This only writes it down; no money moves. Entries cannot be changed or removed from here, so ask if the amount is unclear. Bills and pay that repeat record themselves, so do not add those.',
     inputSchema: obj({ entries: { type: 'array', minItems: 1, maxItems: 50, items: obj({ amount: { type: 'number', description: 'In pounds, or whatever currency Headroom uses. Always positive.' }, category: str('The name of a Headroom category. See money_see for the list.'), date: str('YYYY-MM-DD, today or earlier. Today if left out.'), note: str('The shop or what it was for, like Tesco.') }, ['amount', 'category']) } }, ['entries']) },
@@ -414,6 +424,7 @@ export async function handle(req: Request, url: string, key: string): Promise<Re
     return r.status === 204 ? null : r.json()
   }
   const out = await answer(await req.json().catch(() => null), {
+    google: async ask => { const r = await fetch(`${url}/functions/v1/gcal`, { method: 'POST', headers, body: JSON.stringify(ask) }); if (!r.ok) throw Error(`gcal ${r.status}`); return r.json() },
     saving: after => db(`records?select=kind,id,data,rev&deleted=is.false&kind=in.(settings,goal,save)&rev=gt.${after}&order=rev&limit=500`),
     ledger: after => db(`records?select=kind,id,data,rev&deleted=is.false&rev=gt.${after}&order=rev&limit=500`),
     planner: after => db(`planner_items?select=id,kind,data,deleted,at,rev&rev=gt.${after}&order=rev&limit=500`),
