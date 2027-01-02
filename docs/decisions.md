@@ -45,6 +45,8 @@ Calendar links and passwords are secrets: keep them on the server, never in the 
 - From a week ago to a year ahead. Repeating things go 30 days ahead, as single events, so one day can be moved or deleted in Google on its own. Repeating events made in the Legroom calendar come in the same way.
 - The to-do list, goals, habits, ticks and colours stay in Legroom. Taking the time off something already in Google makes it an all-day event there.
 - If Google can't be reached, refuses, or the Legroom calendar is gone, nothing is deleted in Legroom.
+- Several Google accounts can be connected. The first holds the Legroom calendar. The rest are only read, so Google is asked for less. If the first is removed, the next account connected takes its place, even one that was only read until then.
+- An event that is in two accounts, like a meeting both are invited to, shows once.
 - Calendars added by link still work, for calendars that belong to someone else. Adding the main calendar both ways shows its events twice.
 
 ## Logo

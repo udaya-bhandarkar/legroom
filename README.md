@@ -81,8 +81,8 @@ For Google Calendar, both ways (not needed for calendars added by link):
 2. Under Google Auth Platform, Data Access, add the scopes `calendar.app.created` and `calendar.events.owned.readonly`. Under Audience, publish the app. While it is in testing, Google ends each connection after seven days. Google may show an "unverified app" warning when connecting, which is expected for an app of your own.
 3. Under Clients, open the client that signs people in and check that the site's address, with a `/` at the end, is under Authorised redirect URIs. Make a client secret there, and add it in Supabase under Edge Functions, Secrets, as `GOOGLE_CLIENT_SECRET`. Never put it in this repo.
 4. Add an Edge Function named `gcal`, with "Verify JWT" turned off. Paste in what `npx rolldown supabase/functions/gcal/index.ts --format esm --minify --platform neutral` prints.
-5. Run `supabase/migrations/20270101220000_planner_google.sql`, and deploy the `mcp` function again so Claude sees events too.
-6. In Legroom's account box, choose Connect Google Calendar and tick both boxes on Google's page.
+5. Run `supabase/migrations/20270101220000_planner_google.sql` and `20270102010000_planner_google_more.sql`, and deploy the `mcp` function again so Claude sees events too.
+6. In Legroom's account box, choose Connect Google Calendar and tick both boxes on Google's page. More accounts can be connected the same way, and are only read.
 
 For reminders:
 

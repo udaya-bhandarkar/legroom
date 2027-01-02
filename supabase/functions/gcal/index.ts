@@ -1,7 +1,8 @@
 // Keeps Legroom and a "Legroom" calendar in the person's Google account the same, and reads their main calendar.
+// Any more Google accounts they connect are only read.
 // Turn "Verify JWT" off: the database calls this every five minutes, and everything else is checked here instead.
 // Needs one secret, GOOGLE_CLIENT_SECRET, from the same Google Cloud client that signs people in.
-import type { Happening } from '../../../src/google.ts'
+import { GOOGLE_CAL, type Happening } from '../../../src/google.ts'
 import { clock, isTimed, reminders, shift, tasks, write, type Reminder, type Task } from '../../../src/model.ts'
 import { take, empty, type Item, type Items, type Row } from '../../../src/sync.ts'
 import { moment, wall, ZONE } from '../../../src/uk.ts'
@@ -172,6 +173,9 @@ export function googleFor(token: string, get: Fetch = fetch) {
   }
 }
 
+/** Whose key this is. It comes straight from Google, so there is no signature to check. */
+const emailIn = (token = '') => { try { return String(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))).email ?? '').toLowerCase() } catch { return '' } }
+
 /** The person's own events, without ones they turned down. */
 export const happenings = (list: (GEvent & { attendees?: { self?: boolean; responseStatus?: string }[] })[]): Happening[] => list.filter(e => e.status !== 'cancelled' && !e.attendees?.some(a => a.self && a.responseStatus === 'declined'))
   .map(e => ({ id: e.id, title: e.summary || 'Busy', start: e.start.date ?? e.start.dateTime!, end: e.end.date ?? e.end.dateTime!, ...e.location ? { where: e.location } : {} }))
@@ -179,6 +183,9 @@ export const happenings = (list: (GEvent & { attendees?: { self?: boolean; respo
 // ---------- the function ----------
 type Env = { url: string; anon: string; service: string; secret: string | undefined }
 type Person = { user_id: string; refresh: string; calendar: string }
+type More = { id: string; email: string; refresh: string }
+/** The most further accounts one person can have. */
+const ACCOUNTS = 10
 /** Answers one request. `later` keeps work going after the answer has been sent. */
 export async function handle(req: Request, { url, anon, service, secret }: Env, later: (p: Promise<unknown>) => void, get: Fetch = fetch): Promise<Response> {
   const json = (body: object, status = 200) => Response.json(body, { status, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'cache-control': 'no-store' } })
@@ -192,7 +199,7 @@ export async function handle(req: Request, { url, anon, service, secret }: Env, 
     if (!secret) throw new Stuck('setup', 'GOOGLE_CLIENT_SECRET is not set')
     const r = await get('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: CLIENT, client_secret: secret, ...form }) }), data = await r.json().catch(() => ({}))
     if (!r.ok) throw new Stuck(data.error === 'invalid_grant' ? 'signin' : data.error === 'invalid_client' ? 'setup' : 'other', `Google sign-in ${r.status} ${data.error}`)
-    return data as { access_token: string; refresh_token?: string; scope?: string }
+    return data as { access_token: string; refresh_token?: string; scope?: string; id_token?: string }
   }
   const open = async (refresh: string) => googleFor((await ask({ grant_type: 'refresh_token', refresh_token: refresh })).access_token, get)
   const row = (me: string) => `planner_google?user_id=eq.${me}`
@@ -233,34 +240,51 @@ export async function handle(req: Request, { url, anon, service, secret }: Env, 
     }
     const who = await get(`${url}/auth/v1/user`, { headers: { apikey: anon, authorization: req.headers.get('authorization') ?? '' } })
     if (!who.ok) return json({ error: 'Sign in first' }, who.status >= 500 ? 503 : 401)
-    const me = (await who.json()).id as string, [kept] = await db('GET', `${row(me)}&select=refresh,calendar,synced,trouble`) as { refresh: string | null; calendar: string | null; synced: string | null; trouble: Trouble | null }[]
+    const me = (await who.json()).id as string, [kept] = await db('GET', `${row(me)}&select=refresh,calendar,synced,trouble,email`) as { email: string; refresh: string | null; calendar: string | null; synced: string | null; trouble: Trouble | null }[]
+    const more = await db('GET', `planner_google_more?user_id=eq.${me}&select=id,email,refresh&order=email`) as More[]
     if (a.action === 'connect') {
       const t = await ask({ grant_type: 'authorization_code', code: String(a.code), redirect_uri: String(a.redirect) })
-      if (!t.refresh_token || SCOPES.some(s => !t.scope?.split(' ').includes(s))) return json({ on: false, trouble: 'boxes' })
+      const [make, read] = SCOPES.map(s => t.scope?.split(' ').includes(s)), email = emailIn(t.id_token), had = more.find(m => m.email === email)
+      if (!t.refresh_token || !read) return json({ on: false, trouble: 'boxes' })
+      // The first account holds the Legroom calendar. Another one is only read.
+      if (kept?.refresh && email && email !== kept.email && (kept.email || !make)) {
+        if (!had && more.length >= ACCOUNTS) return json({ on: false, trouble: 'many' })
+        const [{ id }] = await db('POST', 'planner_google_more?on_conflict=user_id,email', { user_id: me, email, refresh: t.refresh_token }, { prefer: 'resolution=merge-duplicates,return=representation' }) as More[]
+        return json({ on: true, cal: `${GOOGLE_CAL}:${id}`, email })
+      }
+      if (!make) return json({ on: false, email, trouble: kept?.refresh ? 'same' : 'boxes' })
       const google = googleFor(t.access_token, get)
-      let calendar = kept?.calendar
+      let calendar = kept?.email && email && kept.email !== email ? null : kept?.calendar
       if (!calendar || !await google.exists(calendar)) {
         calendar = await google.create()
         await db('DELETE', `planner_google_links?user_id=eq.${me}`)
       }
-      await db('POST', 'planner_google', { user_id: me, refresh: t.refresh_token, calendar, trouble: null, busy: null, tried: null }, { prefer: 'resolution=merge-duplicates' })
+      await db('POST', 'planner_google', { user_id: me, refresh: t.refresh_token, calendar, email, trouble: null, busy: null, tried: null }, { prefer: 'resolution=merge-duplicates' })
       later(db('POST', 'rpc/planner_google_claim', { who: me }).then(([p]: Person[]) => p && sync(p)))
-      return json({ on: true })
+      // An account that was only read until now is not needed twice.
+      if (had) await db('DELETE', `planner_google_more?user_id=eq.${me}&id=eq.${had.id}`)
+      return json({ on: true, cal: GOOGLE_CAL, email, ...had ? { instead: `${GOOGLE_CAL}:${had.id}` } : {} })
     }
-    if (!kept?.refresh) return json({ on: false })
+    const day = (v: unknown) => typeof v === 'string' && /^20\d\d-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) ? v : '', from = day(a.from), to = day(a.to)
+    if (a.action === 'events' && (!from || to < from || to > shift(from, 200))) return json({ error: 'Ask for up to 200 days' }, 400)
+    const events = async (refresh: string) => happenings(await (await open(refresh)).events('primary', moment(from, 0), moment(shift(to, 1), 0)))
+    // Every account at once, for Claude. One that can't be read doesn't hide the others.
+    if (a.action === 'events' && a.cal === 'all') {
+      const list = [...kept?.refresh ? [{ email: kept.email, refresh: kept.refresh }] : [], ...more]
+      return json({ on: !!list.length, accounts: await Promise.all(list.map(async ({ email, refresh }) => ({ email, events: await events(refresh).catch(e => { console.error('events', e); return null }) }))) })
+    }
+    // Without `cal`, it is about the account that holds the Legroom calendar.
+    const other = typeof a.cal === 'string' && a.cal !== GOOGLE_CAL, one = other ? more.find(m => `${GOOGLE_CAL}:${m.id}` === a.cal) : kept
+    if (!one?.refresh) return json({ on: false })
     if (a.action === 'off') {
-      await db('PATCH', row(me), { refresh: null, trouble: null })
-      await get('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: kept.refresh }) }).catch(() => {})
+      await (other ? db('DELETE', `planner_google_more?user_id=eq.${me}&id=eq.${(one as More).id}`) : db('PATCH', row(me), { refresh: null, trouble: null }))
+      await get('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: one.refresh }) }).catch(() => {})
       return json({ on: false })
     }
+    if (a.action === 'events') return json({ on: true, trouble: other ? null : kept.trouble, events: await events(one.refresh) })
     if (a.action === 'sync') {
       const [p] = await db('POST', 'rpc/planner_google_claim', { who: me }) as Person[]
       return json(p ? { on: true, ...await sync(p) } : { on: true, busy: true })
-    }
-    if (a.action === 'events') {
-      const day = (v: unknown) => typeof v === 'string' && /^20\d\d-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) ? v : '', from = day(a.from), to = day(a.to)
-      if (!from || to < from || to > shift(from, 200)) return json({ error: 'Ask for up to 200 days' }, 400)
-      return json({ on: true, trouble: kept.trouble, events: happenings(await (await open(kept.refresh)).events('primary', moment(from, 0), moment(shift(to, 1), 0))) })
     }
     return json({ on: true, synced: kept.synced, trouble: kept.trouble })
   } catch (e) {
