@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent as Click, 
 import type { Meeting } from './calendar.ts'
 import { addCalendar, asking, backFromGoogle, connectGoogle, letIn, removeCalendar, ringOff, ringOn, signIn, signOut, stopAsking, useCloud, whoAsks, type Asker } from './cloud.ts'
 import { cals, clock, columns, dayOf, field, fromHere, goals, GROUPS, habits, idx, isTimed, localToday, minutes, place, range, REMIND, saved, say, shift, since, SNAP, steps, tasks, tickId, web, weekday, weekOf, whole, write, type Goal, type Habit, type Task, type Timed } from './model.ts'
-import { GOOGLE_CAL, isGoogle, once } from './google.ts'
+import { isGoogle, once } from './google.ts'
 import { due } from './money.ts'
 import { save, useFail, useLocal } from './store.ts'
 import type { Items } from './sync.ts'
@@ -418,7 +418,7 @@ function Ring({ on }: { on: boolean }) {
 const Pills = ({ value, set }: { value: string; set: (g: string) => void }) => <div className="pills">{GROUPS.map(([g, t]) => <button type="button" key={g} className={`pill ${g}`} aria-pressed={value === g} onClick={() => set(g)}>{t}</button>)}</div>
 
 function Calendars() {
-  const { items } = useLocal(), { calFail, google } = useCloud(), list = cals(items), linked = list.some(c => c.id === GOOGLE_CAL), several = list.filter(c => isGoogle(c.id)).length > 1
+  const { items } = useLocal(), { calFail, google } = useCloud(), list = cals(items), linked = list.some(c => isGoogle(c.id))
   const [adding, setAdding] = useState(false), [link, setLink] = useState(''), [group, setGroup] = useState('work'), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true)
@@ -428,8 +428,8 @@ function Calendars() {
   }
   return <>
     <h2>Calendars</h2>
-    {list.map(c => <div className={`cal ${c.group}`} key={c.id}><u /><span className="name">{c.name}{calFail.includes(c.id) && <small> Not updating</small>}{several && c.id === GOOGLE_CAL && <small> Holds your tasks</small>}</span>
-      {isGoogle(c.id) && calFail.includes(c.id) && <button className="clear" onClick={() => connectGoogle(c.id === GOOGLE_CAL ? 'both' : 'read')}>Connect again</button>}
+    {list.map(c => <div className={`cal ${c.group}`} key={c.id}><u /><span className="name">{c.name}{calFail.includes(c.id) && <small> Not updating</small>}</span>
+      {isGoogle(c.id) && calFail.includes(c.id) && <button className="clear" onClick={connectGoogle}>Connect again</button>}
       <button className="clear" onClick={async () => setNote(await removeCalendar(c))}>Remove</button>
       <button className="sw" role="switch" aria-checked={c.on} aria-label={`Show ${c.name}`} onClick={() => { const { id, ...data } = c; save({ id, kind: 'settings', data: { ...data, on: !c.on }, deleted: false }) }} /></div>)}
     {adding ? <form onSubmit={submit}>
@@ -438,7 +438,7 @@ function Calendars() {
       <div className="f"><span>Kind</span><Pills value={group} set={setGroup} /></div>
       <div className="acts"><span className="gap" /><button type="button" className="btn" onClick={() => { setAdding(false); setNote('') }}>Cancel</button><button className="btn dk" disabled={busy}>{busy ? 'Adding…' : 'Add'}</button></div>
     </form> : <>
-      <button className="k add more" onClick={() => connectGoogle(linked ? 'read' : 'both')}><span>+</span>{linked ? 'Connect another Google account' : 'Connect Google Calendar'}</button>
+      <button className="k add more" onClick={connectGoogle}><span>+</span>{linked ? 'Connect another Google account' : 'Connect Google Calendar'}</button>
       <button className="k add more" onClick={() => setAdding(true)}><span>+</span>Add a calendar by link</button>
     </>}
     {google && <p role="status">{google}</p>}

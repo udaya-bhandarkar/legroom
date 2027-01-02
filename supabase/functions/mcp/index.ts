@@ -28,7 +28,7 @@ export type Db = {
   /** Saves changes to Headroom. `base` is the revision a thing had when it was read, or null if it is new. */
   spend(changes: { kind: 'settings' | 'cat' | 'tx' | 'rec' | 'goal' | 'save'; id: string; data: object; deleted: boolean; base: number | null }[]): Promise<unknown>
 }
-type Google = { on?: boolean; accounts?: { email: string; events: Happening[] | null }[]; synced?: string | null; trouble?: string | null; sent?: number; got?: number; more?: boolean; busy?: boolean }
+type Google = { on?: boolean; accounts?: { email: string; events: Happening[] | null }[]; trouble?: string }
 type Args = Record<string, any>
 class Wrong extends Error {}
 const wrong = (m: string): never => { throw new Wrong(m) }
@@ -99,14 +99,6 @@ async function see(db: Db, a: Args, now: number) {
   return out.join('\n')
 }
 
-const TROUBLE: Record<string, string> = { signin: 'Google needs the person to connect again, in Legroom\'s account box.', calendar: 'The Legroom calendar was deleted in Google. Connecting again in Legroom\'s account box makes a new one.', setup: 'The Google Calendar setup for Legroom is not finished.' }
-async function syncNow(db: Db) {
-  const r = await db.google({ action: 'sync' })
-  if (!r.on) return "Google Calendar isn't connected for tasks. The person can connect it in Legroom, in the account box."
-  if (r.busy) return 'A sync is already running. It happens by itself every five minutes.'
-  if (r.trouble) return `The sync didn't finish. ${TROUBLE[r.trouble] ?? 'It will be tried again in a few minutes.'}`
-  return `Synced with Google Calendar. Changes sent to Google: ${r.sent}. Changes brought into Legroom: ${r.got}.${r.more ? ' There is more to send, which will follow in the next few minutes.' : ''}`
-}
 
 async function add(db: Db, a: Args, now: number) {
   const list: Args[] = Array.isArray(a.items) && a.items.length && a.items.length <= 50 ? a.items : wrong('Give 1 to 50 items.')
@@ -366,7 +358,6 @@ const TOOLS: { name: string; title: string; description: string; inputSchema: ob
   { name: 'planner_change', title: 'Change something in the planner', run: alter, annotations: { ...adds, destructiveHint: true }, description: 'Changes, moves or ticks off one task, habit or goal. Get its id from planner_see. Only what is given changes. For a habit, done marks it for the date given, or today.',
     inputSchema: obj({ id: str('From planner_see.'), title: str('New title.'), date: DATE, start: { type: ['string', 'null'], description: '24-hour UK time, like 19:00. null takes the time away.' }, end: END, kind: KIND, remind: AHEAD, note: str('Empty removes the note.'), done: { type: 'boolean' }, later: LATER }, ['id']) },
   { name: 'planner_remove', title: 'Remove from the planner', run: remove, annotations: { ...adds, destructiveHint: true }, description: 'Removes one task or habit. Get its id from planner_see. Only use it when the person asks for something to be removed.', inputSchema: obj({ id: str('From planner_see.'), later: LATER }, ['id']) },
-  { name: 'planner_sync', title: 'Sync with Google Calendar', run: syncNow, annotations: { ...adds, openWorldHint: true }, description: 'Syncs Legroom with the Legroom calendar in the person\'s Google account now, and says how it went. This happens by itself every five minutes, so only use it when the person asks, or to check whether syncing works.', inputSchema: obj({}) },
   { name: 'money_see', title: 'See a month of spending', run: month, annotations: reads, description: 'Shows one month in Headroom, the budget: what is left to spend (salary, less planned savings, less spending), totals by category, bills and pay still to come, entries, and the category names.', inputSchema: obj({ month: str('YYYY-MM. This month if left out.') }) },
   { name: 'money_add', title: 'Add spending or income', run: spend, annotations: adds, description: 'Records money spent or received in Headroom. This only writes it down; no money moves. Entries cannot be changed or removed from here, so ask if the amount is unclear. Bills and pay that repeat record themselves, so do not add those.',
     inputSchema: obj({ entries: { type: 'array', minItems: 1, maxItems: 50, items: obj({ amount: { type: 'number', description: 'In pounds, or whatever currency Headroom uses. Always positive.' }, category: str('The name of a Headroom category. See money_see for the list.'), date: str('YYYY-MM-DD, today or earlier. Today if left out.'), note: str('The shop or what it was for, like Tesco.') }, ['amount', 'category']) } }, ['entries']) },
