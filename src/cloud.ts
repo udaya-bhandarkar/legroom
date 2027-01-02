@@ -99,11 +99,11 @@ async function googleEvents(me: string) {
   if (trouble === 'calendar') say({ google: 'The Legroom calendar was deleted in Google, so nothing is being sent there. To make a new one, remove Google Calendar here and connect it again.' })
   return events ? JSON.stringify(events) : null
 }
-/** Goes to Google to ask for the calendar, and comes back here. */
+/** Goes to Google to ask for the calendar, and comes back here. It can be a different Google account from the one signed in with. */
 export function connectGoogle() {
   const state = crypto.randomUUID()
   localStorage.setItem(PASS, state)
-  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: GOOGLE, redirect_uri: `${location.origin}/`, response_type: 'code', access_type: 'offline', prompt: 'consent', login_hint: now.email, state,
+  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: GOOGLE, redirect_uri: `${location.origin}/`, response_type: 'code', access_type: 'offline', prompt: 'select_account consent', state,
     scope: 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.owned.readonly' })}`)
 }
 /** Finishes connecting, once signed in. */
