@@ -61,7 +61,7 @@ export async function handle(req: Request, { url, anon, service, secret }: Env, 
   try {
     const who = await get(`${url}/auth/v1/user`, { headers: { apikey: anon, authorization: req.headers.get('authorization') ?? '' } })
     if (!who.ok) return json({ error: 'Sign in first' }, who.status >= 500 ? 503 : 401)
-    const me = (await who.json()).id as string, mine = `planner_google?user_id=eq.${me}`
+    const me = (await who.json()).id as string, mine = `planner_google_accounts?user_id=eq.${me}`
     const accounts = await db('GET', `${mine}&select=cal,email,refresh&order=email`) as Account[]
     if (a.action === 'connect') {
       const t = await ask({ grant_type: 'authorization_code', code: String(a.code), redirect_uri: String(a.redirect) }), email = emailIn(t.id_token)
@@ -69,7 +69,7 @@ export async function handle(req: Request, { url, anon, service, secret }: Env, 
       if (!email) return json({ on: false, trouble: 'other' })
       if (accounts.length >= MOST && !accounts.some(x => x.email === email)) return json({ on: false, trouble: 'many' })
       // Connecting the same account again only renews its key.
-      const [{ cal }] = await db('POST', 'planner_google?on_conflict=user_id,email', { user_id: me, email, refresh: t.refresh_token }, { prefer: 'resolution=merge-duplicates,return=representation' }) as Account[]
+      const [{ cal }] = await db('POST', 'planner_google_accounts?on_conflict=user_id,email', { user_id: me, email, refresh: t.refresh_token }, { prefer: 'resolution=merge-duplicates,return=representation' }) as Account[]
       return json({ on: true, cal, email })
     }
     const day = (v: unknown) => typeof v === 'string' && /^20\d\d-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) ? v : '', from = day(a.from), to = day(a.to)

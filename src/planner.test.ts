@@ -245,11 +245,11 @@ async function web2(at: string, { method = 'GET', body, headers = {} }: RequestI
     return json({ access_token: key, ...f.get('code') ? { refresh_token: `r${G.email}`, scope: `openid ${G.scope}`, id_token: `h.${Buffer.from(JSON.stringify({ email: G.email })).toString('base64url')}.s` } : {} })
   }
   if (u.host === 'www.googleapis.com') { G.asked.push(`${method} ${u.pathname}`); return json({ items: G.main[(headers as any).authorization.slice(7)] ?? [] }) }
-  assert.equal(u.pathname, '/rest/v1/planner_google')
-  if (method === 'GET') return json(await service('select cal, email, refresh from planner_google where user_id = $1 order by email', [eqs('user_id')]))
-  if (method === 'DELETE') { await service('delete from planner_google where user_id = $1 and cal = $2', [eqs('user_id'), eqs('cal')]); return json(null, 204) }
+  assert.equal(u.pathname, '/rest/v1/planner_google_accounts')
+  if (method === 'GET') return json(await service('select cal, email, refresh from planner_google_accounts where user_id = $1 order by email', [eqs('user_id')]))
+  if (method === 'DELETE') { await service('delete from planner_google_accounts where user_id = $1 and cal = $2', [eqs('user_id'), eqs('cal')]); return json(null, 204) }
   const data = JSON.parse(body as string); eq([method, q.get('on_conflict'), (headers as any).prefer], ['POST', 'user_id,email', 'resolution=merge-duplicates,return=representation'])
-  return json(await service('insert into planner_google (user_id, email, refresh) values ($1,$2,$3) on conflict (user_id, email) do update set refresh = excluded.refresh returning *', [data.user_id, data.email, data.refresh]), 201)
+  return json(await service('insert into planner_google_accounts (user_id, email, refresh) values ($1,$2,$3) on conflict (user_id, email) do update set refresh = excluded.refresh returning *', [data.user_id, data.email, data.refresh]), 201)
 }
 const google = async (uid: string, body: object) => (await gcal(new Request('https://x.example', { method: 'POST', headers: { authorization: `Bearer ${uid}` }, body: JSON.stringify(body) }), { url: 'https://db.example', anon: 'a', service: 's', secret: 'z' }, web2)).json()
 const join = (email: string, uid = A) => { G.email = email; return google(uid, { action: 'connect', code: 'c', redirect: 'x' }) }
@@ -260,9 +260,9 @@ test('google: the main calendar shows, over midnight and all day, without what w
   const c = readEvents(happenings(list)), on = (d: string) => c.on(d).map(m => [m.title, m.start, m.len])
   eq(['2027-07-01', '2027-01-15', '2027-01-16', '2027-01-30', '2027-01-31', '2027-02-01'].map(on), [[['a', 600, 60]], [['n', 1380, 60]], [['n', 0, 60]], [['h', undefined, undefined]], [['h', undefined, undefined]], []])
   // The account connected before sync went one way is still there, under the same setting.
-  eq(await service('select cal, email from planner_google'), [{ cal: 'cal:google', email: 'old@x.example' }]); G.main = { old: list }
+  eq(await service('select cal, email from planner_google_accounts'), [{ cal: 'cal:google', email: 'old@x.example' }]); G.main = { old: list }
   const see = (await claude(A).use('planner_see', { from: '2027-07-01' })).text; assert.match(see, /10:00 to 11:00 a, at Leeds \(Google Calendar\)/); assert.match((await claude(B).use('planner_see', {})).text, /isn't connected/)
-  await db.exec('delete from planner_google')
+  await db.exec('delete from planner_google_accounts')
 })
 test('google: accounts are only read, and each one stands on its own', async () => {
   const ev = (id: string, h: number) => ({ id, summary: id, start: { dateTime: `2027-07-01T0${h}:00:00Z` }, end: { dateTime: `2027-07-01T0${h + 1}:00:00Z` } }), days = { from: '2027-07-01', to: '2027-07-01' }
@@ -273,7 +273,7 @@ test('google: accounts are only read, and each one stands on its own', async () 
   eq([await titles(one.cal), await titles(two.cal)], [['first', 'shared'], ['shared', 'second']])
   // Somebody else can't read or remove it, and no device can read the keys.
   eq([await google(B, { action: 'events', cal: two.cal, ...days }), await google(B, { action: 'off', cal: two.cal })], [{ on: false }, { on: false }]); eq((await google('', { action: 'events' })).error, 'Sign in first')
-  for (const u of [A, B, '']) await assert.rejects(as(u, 'select * from planner_google'), /permission denied/)
+  for (const u of [A, B, '']) await assert.rejects(as(u, 'select * from planner_google_accounts'), /permission denied/)
   const see = async () => (await claude(A).use('planner_see', { from: '2027-07-01' })).text
   const all = await see(); eq(all.match(/shared/g)!.length, 1); assert.match(all, /second \(Google Calendar, two@x\.example\)[^]*first \(Google Calendar, one@x\.example\)/)
   G.gone = 'rtwo@x.example'; const some = await see(); assert.match(some, /first/); assert.match(some, /Events from two@x\.example are missing/); eq((await google(A, { action: 'events', cal: two.cal, ...days })).trouble, 'signin'); G.gone = ''
@@ -283,7 +283,7 @@ test('google: accounts are only read, and each one stands on its own', async () 
   G.revoked = []; eq(await google(A, { action: 'off', cal: one.cal }), { on: false }); eq([G.revoked, await titles(one.cal), await titles(two.cal)], [['rone@x.example'], undefined, ['shared', 'second']])
   for (let i = 0; i < 9; i++) eq((await join(`n${i}@x.example`)).on, true)
   eq((await join('n9@x.example')).trouble, 'many'); eq((await join('n8@x.example')).on, true)
-  await db.exec('delete from planner_items; delete from planner_google')
+  await db.exec('delete from planner_items; delete from planner_google_accounts')
 })
 
 const NOW = Date.now(), UK = (n: number) => new Date(NOW + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
