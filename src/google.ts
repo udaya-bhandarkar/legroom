@@ -2,9 +2,8 @@
 import type { Calendar, Meeting } from './calendar.ts'
 import { idx, iso, localToday } from './model.ts'
 
-/** The setting for the Google account that also holds the Legroom calendar. Ones added by link have ids of their own. */
+/** The setting for a connected Google account. Later ones have `cal:google:` and an id. Ones added by link have ids of their own. */
 export const GOOGLE_CAL = 'cal:google'
-/** Further accounts are only read, and have `cal:google:` and an id. */
 export const isGoogle = (id: string) => id === GOOGLE_CAL || id.startsWith(`${GOOGLE_CAL}:`)
 /** Something in two calendars, like a meeting both accounts are invited to, shows once. */
 export const once = <T extends Meeting>(list: T[]) => list.filter((m, i) => list.findIndex(x => x.id === m.id && x.start === m.start) === i)

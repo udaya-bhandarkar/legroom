@@ -28,7 +28,7 @@ A planner that looks like a paper diary: today's list on the left, the hours on 
 
 <img src="docs/screens/phone.png" width="280" alt="Legroom on a phone">
 
-Things can also repeat on chosen weekdays. Signed in, Legroom syncs both ways with Google Calendar, sends reminders, and lists bills and paydays from [Headroom](https://github.com/udaya-bhandarkar/headroom), its sister app for budgets.
+Things can also repeat on chosen weekdays. Signed in, Legroom shows events from Google Calendar, sends reminders, and lists bills and paydays from [Headroom](https://github.com/udaya-bhandarkar/headroom), its sister app for budgets.
 
 ## Try it
 
@@ -75,14 +75,14 @@ Done on 30 December 2026 in Headroom's project:
 
 3. Ran `supabase/migrations/20261230230000_planner_calendars.sql`. It turns on Supabase's free `http` extension, which fetches the calendar, and adds a table for the private calendar links. Devices can add or remove a link but never read it back.
 
-For Google Calendar, both ways (not needed for calendars added by link):
+For Google Calendar accounts (not needed for calendars added by link):
 
 1. In Google Cloud, in the project that holds the sign-in client, turn on the Google Calendar API.
-2. Under Google Auth Platform, Data Access, add the scopes `calendar.app.created` and `calendar.events.owned.readonly`. Under Audience, publish the app. While it is in testing, Google ends each connection after seven days. Google may show an "unverified app" warning when connecting, which is expected for an app of your own.
+2. Under Google Auth Platform, Data Access, add the scope `calendar.events.owned.readonly`. Under Audience, publish the app. While it is in testing, Google ends each connection after seven days. Google may show an "unverified app" warning when connecting, which is expected for an app of your own.
 3. Under Clients, open the client that signs people in and check that the site's address, with a `/` at the end, is under Authorised redirect URIs. Make a client secret there, and add it in Supabase under Edge Functions, Secrets, as `GOOGLE_CLIENT_SECRET`. Never put it in this repo.
 4. Add an Edge Function named `gcal`, with "Verify JWT" turned off. Paste in what `npx rolldown supabase/functions/gcal/index.ts --format esm --minify --platform neutral` prints.
-5. Run `supabase/migrations/20270101220000_planner_google.sql` and `20270102010000_planner_google_more.sql`, and deploy the `mcp` function again so Claude sees events too.
-6. In Legroom's account box, choose Connect Google Calendar and tick both boxes on Google's page. More accounts can be connected the same way, and are only read.
+5. Run `supabase/migrations/20270101220000_planner_google.sql`, `20270102010000_planner_google_more.sql` and `20270102120000_planner_google_read_only.sql`, and deploy the `mcp` function again so Claude sees events too.
+6. In Legroom's account box, choose Connect Google Calendar and tick the calendar box on Google's page. More accounts can be connected the same way.
 
 For reminders:
 
